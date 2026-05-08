@@ -1,0 +1,2236 @@
+{
+  "name": "buildee",
+  "generatedAt": "2026-04-27T13:09:17.590Z",
+  "modules": [
+    {
+      "name": "external",
+      "description": "External API for the main app — JWKS-authenticated CRUD for users, roles, permissions, and database rows",
+      "env": [],
+      "dependencies": [],
+      "services": [
+        {
+          "name": "users",
+          "file": "src/modules/external/services/create-user.ts",
+          "api": {
+            "path": "/api/external/users",
+            "method": "POST",
+            "description": "Create a new user",
+            "tags": ["external-users"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "create-user",
+            "method": "POST",
+            "path": "/api/external/users",
+            "summary": "Create a new user",
+            "tags": ["external-users"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "email": { "type": "string" },
+                        "name": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "id",
+                        "email",
+                        "name",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "email": { "type": "string" },
+                      "name": { "type": "string" }
+                    },
+                    "required": ["email"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "users",
+          "file": "src/modules/external/services/list-users.ts",
+          "api": {
+            "path": "/api/external/users",
+            "method": "GET",
+            "description": "List all users",
+            "tags": ["external-users"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "list-users",
+            "method": "GET",
+            "path": "/api/external/users",
+            "summary": "List all users",
+            "tags": ["external-users"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "users": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "email": { "type": "string" },
+                        "name": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "users",
+                        "email",
+                        "name",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "{id}",
+          "file": "src/modules/external/services/get-user.ts",
+          "api": {
+            "path": "/api/external/users/{id}",
+            "method": "GET",
+            "description": "Get a user by ID",
+            "tags": ["external-users"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "get-user",
+            "method": "GET",
+            "path": "/api/external/users/{id}",
+            "summary": "Get a user by ID",
+            "tags": ["external-users"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "email": { "type": "string" },
+                        "name": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "id",
+                        "email",
+                        "name",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "{id}",
+          "file": "src/modules/external/services/update-user.ts",
+          "api": {
+            "path": "/api/external/users/{id}",
+            "method": "PUT",
+            "description": "Update a user",
+            "tags": ["external-users"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "update-user",
+            "method": "PUT",
+            "path": "/api/external/users/{id}",
+            "summary": "Update a user",
+            "tags": ["external-users"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "email": { "type": "string" },
+                        "name": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "id",
+                        "email",
+                        "name",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "email": { "type": "string" },
+                      "name": { "type": "string" }
+                    },
+                    "required": ["id"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "{id}",
+          "file": "src/modules/external/services/delete-user.ts",
+          "api": {
+            "path": "/api/external/users/{id}",
+            "method": "DELETE",
+            "description": "Delete a user",
+            "tags": ["external-users"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "delete-user",
+            "method": "DELETE",
+            "path": "/api/external/users/{id}",
+            "summary": "Delete a user",
+            "tags": ["external-users"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": { "success": { "type": "boolean" } },
+                      "required": ["success"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "{id}",
+          "file": "src/modules/external/services/get-role.ts",
+          "api": {
+            "path": "/api/external/roles/{id}",
+            "method": "GET",
+            "description": "Get a role by ID",
+            "tags": ["external-roles"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "get-role",
+            "method": "GET",
+            "path": "/api/external/roles/{id}",
+            "summary": "Get a role by ID",
+            "tags": ["external-roles"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "description": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "description",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "{id}",
+          "file": "src/modules/external/services/update-role.ts",
+          "api": {
+            "path": "/api/external/roles/{id}",
+            "method": "PUT",
+            "description": "Update a role",
+            "tags": ["external-roles"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "update-role",
+            "method": "PUT",
+            "path": "/api/external/roles/{id}",
+            "summary": "Update a role",
+            "tags": ["external-roles"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "description": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "description",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "name": { "type": "string" },
+                      "description": { "type": "string" }
+                    },
+                    "required": ["id"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "{id}",
+          "file": "src/modules/external/services/delete-role.ts",
+          "api": {
+            "path": "/api/external/roles/{id}",
+            "method": "DELETE",
+            "description": "Delete a role (cascades to user-role and role-permission assignments)",
+            "tags": ["external-roles"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "delete-role",
+            "method": "DELETE",
+            "path": "/api/external/roles/{id}",
+            "summary": "Delete a role (cascades to user-role and role-permission assignments)",
+            "tags": ["external-roles"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": { "success": { "type": "boolean" } },
+                      "required": ["success"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "roles",
+          "file": "src/modules/external/services/unassign-role.ts",
+          "api": {
+            "path": "/api/external/users/roles",
+            "method": "DELETE",
+            "description": "Remove a role from a user",
+            "tags": ["external-assignments"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "unassign-role",
+            "method": "DELETE",
+            "path": "/api/external/users/roles",
+            "summary": "Remove a role from a user",
+            "tags": ["external-assignments"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": { "success": { "type": "boolean" } },
+                      "required": ["success"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "permissions",
+          "file": "src/modules/external/services/unassign-permission.ts",
+          "api": {
+            "path": "/api/external/roles/permissions",
+            "method": "DELETE",
+            "description": "Remove a permission from a role",
+            "tags": ["external-assignments"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "unassign-permission",
+            "method": "DELETE",
+            "path": "/api/external/roles/permissions",
+            "summary": "Remove a permission from a role",
+            "tags": ["external-assignments"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": { "success": { "type": "boolean" } },
+                      "required": ["success"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "roles",
+          "file": "src/modules/external/services/list-user-roles.ts",
+          "api": {
+            "path": "/api/external/users/{user_id}/roles",
+            "method": "GET",
+            "description": "List all roles assigned to a user",
+            "tags": ["external-assignments"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "list-user-roles",
+            "method": "GET",
+            "path": "/api/external/users/{user_id}/roles",
+            "summary": "List all roles assigned to a user",
+            "tags": ["external-assignments"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "roles": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "name": { "type": "string" },
+                        "description": { "type": "string", "nullable": true },
+                        "assignedAt": { "type": "string" }
+                      },
+                      "required": ["roles", "name", "description", "assignedAt"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "permissions",
+          "file": "src/modules/external/services/list-role-permissions.ts",
+          "api": {
+            "path": "/api/external/roles/{role_id}/permissions",
+            "method": "GET",
+            "description": "List all permissions assigned to a role",
+            "tags": ["external-assignments"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "list-role-permissions",
+            "method": "GET",
+            "path": "/api/external/roles/{role_id}/permissions",
+            "summary": "List all permissions assigned to a role",
+            "tags": ["external-assignments"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "permissions": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "action": { "type": "string" },
+                        "description": { "type": "string", "nullable": true },
+                        "assignedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "permissions",
+                        "action",
+                        "description",
+                        "assignedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "query",
+          "file": "src/modules/external/services/query-rows.ts",
+          "api": {
+            "path": "/api/external/db/query",
+            "method": "POST",
+            "description": "Query rows from a database table",
+            "tags": ["external-db"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "query-rows",
+            "method": "POST",
+            "path": "/api/external/db/query",
+            "summary": "Query rows from a database table",
+            "tags": ["external-db"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "rows": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "count": { "type": "number" }
+                      },
+                      "required": ["rows", "count"]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "table": { "type": "string" },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      "limit": { "type": "number" },
+                      "offset": { "type": "number" },
+                      "order_by": { "type": "string" },
+                      "order_dir": { "type": "string", "enum": ["asc", "desc"] }
+                    },
+                    "required": ["table"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "insert",
+          "file": "src/modules/external/services/insert-row.ts",
+          "api": {
+            "path": "/api/external/db/insert",
+            "method": "POST",
+            "description": "Insert a row into a database table",
+            "tags": ["external-db"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "insert-row",
+            "method": "POST",
+            "path": "/api/external/db/insert",
+            "summary": "Insert a row into a database table",
+            "tags": ["external-db"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "row": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      },
+                      "required": ["row"]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "table": { "type": "string" },
+                      "data": { "type": "object", "additionalProperties": true }
+                    },
+                    "required": ["table", "data"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "update",
+          "file": "src/modules/external/services/update-row.ts",
+          "api": {
+            "path": "/api/external/db/update",
+            "method": "POST",
+            "description": "Update rows in a database table",
+            "tags": ["external-db"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "update-row",
+            "method": "POST",
+            "path": "/api/external/db/update",
+            "summary": "Update rows in a database table",
+            "tags": ["external-db"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "rows": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "count": { "type": "number" }
+                      },
+                      "required": ["rows", "count"]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "table": { "type": "string" },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      "data": { "type": "object", "additionalProperties": true }
+                    },
+                    "required": ["table", "where", "data"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "delete",
+          "file": "src/modules/external/services/delete-row.ts",
+          "api": {
+            "path": "/api/external/db/delete",
+            "method": "POST",
+            "description": "Delete rows from a database table",
+            "tags": ["external-db"],
+            "auth": false
+          },
+          "openapi": {
+            "operationId": "delete-row",
+            "method": "POST",
+            "path": "/api/external/db/delete",
+            "summary": "Delete rows from a database table",
+            "tags": ["external-db"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": { "count": { "type": "number" } },
+                      "required": ["count"]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "table": { "type": "string" },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "required": ["table", "where"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "rbac",
+      "description": "RBAC persistence — users, roles, permissions, and management API",
+      "env": [],
+      "dependencies": [],
+      "services": [
+        {
+          "name": "roles",
+          "file": "src/modules/rbac/services/create-role.ts",
+          "api": {
+            "path": "/api/rbac/roles",
+            "method": "POST",
+            "description": "Create a new role",
+            "tags": ["rbac"],
+            "auth": true,
+            "permission": "rbac:manage-roles"
+          },
+          "openapi": {
+            "operationId": "create-role",
+            "method": "POST",
+            "path": "/api/rbac/roles",
+            "summary": "Create a new role",
+            "tags": ["rbac"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "description": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "description",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "name": { "type": "string" },
+                      "description": { "type": "string" }
+                    },
+                    "required": ["name"]
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          }
+        },
+        {
+          "name": "roles",
+          "file": "src/modules/rbac/services/list-roles.ts",
+          "api": {
+            "path": "/api/rbac/roles",
+            "method": "GET",
+            "description": "List all roles",
+            "tags": ["rbac"],
+            "auth": true,
+            "permission": "rbac:manage-roles"
+          },
+          "openapi": {
+            "operationId": "list-roles",
+            "method": "GET",
+            "path": "/api/rbac/roles",
+            "summary": "List all roles",
+            "tags": ["rbac"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "roles": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "name": { "type": "string" },
+                        "description": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" }
+                      },
+                      "required": [
+                        "roles",
+                        "name",
+                        "description",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          }
+        },
+        {
+          "name": "permissions",
+          "file": "src/modules/rbac/services/create-permission.ts",
+          "api": {
+            "path": "/api/rbac/permissions",
+            "method": "POST",
+            "description": "Create a new permission",
+            "tags": ["rbac"],
+            "auth": true,
+            "permission": "rbac:manage-roles"
+          },
+          "openapi": {
+            "operationId": "create-permission",
+            "method": "POST",
+            "path": "/api/rbac/permissions",
+            "summary": "Create a new permission",
+            "tags": ["rbac"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "action": { "type": "string" },
+                        "description": { "type": "string", "nullable": true }
+                      },
+                      "required": ["id", "action", "description"]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "action": { "type": "string" },
+                      "description": { "type": "string" }
+                    },
+                    "required": ["action"]
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          }
+        },
+        {
+          "name": "permissions",
+          "file": "src/modules/rbac/services/list-permissions.ts",
+          "api": {
+            "path": "/api/rbac/permissions",
+            "method": "GET",
+            "description": "List all permissions",
+            "tags": ["rbac"],
+            "auth": true,
+            "permission": "rbac:manage-roles"
+          },
+          "openapi": {
+            "operationId": "list-permissions",
+            "method": "GET",
+            "path": "/api/rbac/permissions",
+            "summary": "List all permissions",
+            "tags": ["rbac"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "permissions": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "action": { "type": "string" },
+                        "description": { "type": "string", "nullable": true }
+                      },
+                      "required": ["permissions", "action", "description"]
+                    }
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          }
+        },
+        {
+          "name": "permissions",
+          "file": "src/modules/rbac/services/assign-permission.ts",
+          "api": {
+            "path": "/api/rbac/roles/permissions",
+            "method": "POST",
+            "description": "Assign a permission to a role",
+            "tags": ["rbac"],
+            "auth": true,
+            "permission": "rbac:manage-roles"
+          },
+          "openapi": {
+            "operationId": "assign-permission",
+            "method": "POST",
+            "path": "/api/rbac/roles/permissions",
+            "summary": "Assign a permission to a role",
+            "tags": ["rbac"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "role_id": { "type": "string" },
+                        "permission_id": { "type": "string" },
+                        "assigned_at": { "type": "string" }
+                      },
+                      "required": ["role_id", "permission_id", "assigned_at"]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "role_id": { "type": "string" },
+                      "permission_id": { "type": "string" }
+                    },
+                    "required": ["role_id", "permission_id"]
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          }
+        },
+        {
+          "name": "roles",
+          "file": "src/modules/rbac/services/assign-role.ts",
+          "api": {
+            "path": "/api/rbac/users/roles",
+            "method": "POST",
+            "description": "Assign a role to a user",
+            "tags": ["rbac"],
+            "auth": true,
+            "permission": "rbac:manage-roles"
+          },
+          "openapi": {
+            "operationId": "assign-role",
+            "method": "POST",
+            "path": "/api/rbac/users/roles",
+            "summary": "Assign a role to a user",
+            "tags": ["rbac"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "user_id": { "type": "string" },
+                        "role_id": { "type": "string" },
+                        "assigned_at": { "type": "string" }
+                      },
+                      "required": ["user_id", "role_id", "assigned_at"]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "user_id": { "type": "string" },
+                      "role_id": { "type": "string" }
+                    },
+                    "required": ["user_id", "role_id"]
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          }
+        }
+      ]
+    },
+    {
+      "name": "tasks",
+      "description": "Task management module — demonstrates all exposure types",
+      "env": [
+        {
+          "name": "TASKS_API_KEY",
+          "type": "secret",
+          "description": "API key for the external tasks provider",
+          "required": false
+        }
+      ],
+      "dependencies": [{ "package": "date-fns", "version": "^3.0.0" }],
+      "services": [
+        {
+          "name": "create_task",
+          "file": "src/modules/tasks/services/create-task.ts",
+          "api": {
+            "path": "/api/tasks",
+            "method": "POST",
+            "description": "Create a new task",
+            "tags": ["tasks"],
+            "auth": true,
+            "permission": "tasks:create"
+          },
+          "openapi": {
+            "operationId": "create-task",
+            "method": "POST",
+            "path": "/api/tasks",
+            "summary": "Create a new task",
+            "tags": ["tasks"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "title": { "type": "string" },
+                        "createdAt": { "type": "string" }
+                      },
+                      "required": ["id", "title", "createdAt"]
+                    }
+                  }
+                }
+              }
+            },
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "title": { "type": "string" },
+                      "description": { "type": "string" },
+                      "dueDate": { "type": "string" }
+                    },
+                    "required": ["title"]
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          },
+          "mcp": {
+            "name": "create_task",
+            "description": "Create a new task with a title and optional description"
+          }
+        },
+        {
+          "name": "list_tasks",
+          "file": "src/modules/tasks/services/list-tasks.ts",
+          "api": {
+            "path": "/api/tasks",
+            "method": "GET",
+            "description": "List tasks with pagination",
+            "tags": ["tasks"],
+            "auth": true,
+            "permission": "tasks:read"
+          },
+          "openapi": {
+            "operationId": "list-tasks",
+            "method": "GET",
+            "path": "/api/tasks",
+            "summary": "List tasks with pagination",
+            "tags": ["tasks"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "tasks": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "title": { "type": "string" },
+                        "description": { "type": "string", "nullable": true },
+                        "dueDate": { "type": "string", "nullable": true },
+                        "createdAt": { "type": "string" },
+                        "total": { "type": "number" }
+                      },
+                      "required": [
+                        "tasks",
+                        "title",
+                        "description",
+                        "dueDate",
+                        "createdAt",
+                        "total"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          },
+          "mcp": {
+            "name": "list_tasks",
+            "description": "List tasks with optional pagination (limit and offset)"
+          }
+        },
+        {
+          "name": "sync-tasks",
+          "file": "src/modules/tasks/services/sync-tasks.ts",
+          "schedule": { "cron": "*/15 * * * *" }
+        },
+        {
+          "name": "export",
+          "file": "src/modules/tasks/services/export-report.ts",
+          "api": {
+            "path": "/api/tasks/export",
+            "method": "POST",
+            "description": "Queue a task report export for async processing",
+            "tags": ["tasks"],
+            "auth": true,
+            "permission": "tasks:export"
+          },
+          "openapi": {
+            "operationId": "export-report",
+            "method": "POST",
+            "path": "/api/tasks/export",
+            "summary": "Queue a task report export for async processing",
+            "tags": ["tasks"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "queued": { "type": "boolean" },
+                        "jobId": { "type": "string" }
+                      },
+                      "required": ["queued", "jobId"]
+                    }
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          },
+          "queue": { "name": "TASK_QUEUE", "batchSize": 5, "retries": 3 }
+        },
+        {
+          "name": "live",
+          "file": "src/modules/tasks/services/live-updates.ts",
+          "api": {
+            "path": "/api/tasks/live",
+            "method": "GET",
+            "description": "Real-time task updates via WebSocket",
+            "tags": ["tasks"],
+            "transport": "websocket",
+            "auth": true
+          },
+          "openapi": {
+            "operationId": "live-updates",
+            "method": "GET",
+            "path": "/api/tasks/live",
+            "summary": "Real-time task updates via WebSocket",
+            "tags": ["tasks"],
+            "responses": {
+              "200": {
+                "description": "Successful response",
+                "content": {
+                  "application/json": {
+                    "schema": { "type": "object", "properties": {} }
+                  }
+                }
+              }
+            },
+            "security": [{ "bearerAuth": [] }]
+          }
+        }
+      ]
+    }
+  ],
+  "packages": {
+    "dependencies": {
+      "@hono/mcp": "^0.2.5",
+      "@hono/zod-openapi": "^1.3.0",
+      "@modelcontextprotocol/sdk": "^1.29.0",
+      "better-auth": "^1.6.9",
+      "drizzle-orm": "^0.45.2",
+      "googleapis": "^144.0.0",
+      "hono": "^4.12.15",
+      "postgres": "^3.4.9",
+      "zod": "^4.3.6"
+    },
+    "devDependencies": {
+      "@cloudflare/vite-plugin": "^1.2.3",
+      "@cloudflare/vitest-pool-workers": "^0.15.0",
+      "@cloudflare/workers-types": "^4.20260424.1",
+      "fast-check": "^4.7.0",
+      "vite": "^6.3.5",
+      "vite-ssr-components": "^0.5.2",
+      "vitest": "^4.1.5",
+      "wrangler": "^4.17.0"
+    }
+  },
+  "env": {
+    "declared": [
+      {
+        "name": "TASKS_API_KEY",
+        "type": "secret",
+        "description": "API key for the external tasks provider",
+        "required": false,
+        "module": "tasks"
+      }
+    ],
+    "example": [
+      "DATABASE_URL",
+      "BETTER_AUTH_URL",
+      "BETTER_AUTH_SECRET",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+      "GITHUB_CLIENT_ID",
+      "GITHUB_CLIENT_SECRET",
+      "JWKS_URL",
+      "JWKS_ISSUER",
+      "JWKS_AUDIENCE"
+    ]
+  },
+  "cloudflare": {
+    "durableObjects": [
+      { "name": "ORCHESTRATOR", "className": "AIOrchestratorDO" },
+      { "name": "WS_SERVICES", "className": "WebSocketServiceDO" }
+    ],
+    "r2Buckets": [{ "binding": "R2_BUCKET", "bucketName": "buildee-storage" }],
+    "queues": {
+      "producers": [{ "binding": "TASK_QUEUE", "queue": "buildee-tasks" }],
+      "consumers": [{ "queue": "buildee-tasks" }]
+    },
+    "crons": ["*/5 * * * *"],
+    "ai": true
+  },
+  "openapi": {
+    "openapi": "3.0.3",
+    "info": { "title": "buildee API", "version": "1.0.0" },
+    "paths": {
+      "/api/external/users": {
+        "post": {
+          "operationId": "create-user",
+          "summary": "Create a new user",
+          "tags": ["external-users"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "email": { "type": "string" },
+                      "name": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "updatedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "id",
+                      "email",
+                      "name",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "email": { "type": "string" },
+                    "name": { "type": "string" }
+                  },
+                  "required": ["email"]
+                }
+              }
+            }
+          }
+        },
+        "get": {
+          "operationId": "list-users",
+          "summary": "List all users",
+          "tags": ["external-users"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "users": {
+                        "type": "array",
+                        "items": { "type": "object" }
+                      },
+                      "email": { "type": "string" },
+                      "name": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "updatedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "users",
+                      "email",
+                      "name",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/users/{id}": {
+        "get": {
+          "operationId": "get-user",
+          "summary": "Get a user by ID",
+          "tags": ["external-users"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "email": { "type": "string" },
+                      "name": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "updatedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "id",
+                      "email",
+                      "name",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "operationId": "update-user",
+          "summary": "Update a user",
+          "tags": ["external-users"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "email": { "type": "string" },
+                      "name": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "updatedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "id",
+                      "email",
+                      "name",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "email": { "type": "string" },
+                    "name": { "type": "string" }
+                  },
+                  "required": ["id"]
+                }
+              }
+            }
+          }
+        },
+        "delete": {
+          "operationId": "delete-user",
+          "summary": "Delete a user",
+          "tags": ["external-users"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": { "success": { "type": "boolean" } },
+                    "required": ["success"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/roles/{id}": {
+        "get": {
+          "operationId": "get-role",
+          "summary": "Get a role by ID",
+          "tags": ["external-roles"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "name": { "type": "string" },
+                      "description": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "updatedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "description",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "operationId": "update-role",
+          "summary": "Update a role",
+          "tags": ["external-roles"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "name": { "type": "string" },
+                      "description": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "updatedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "description",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "description": { "type": "string" }
+                  },
+                  "required": ["id"]
+                }
+              }
+            }
+          }
+        },
+        "delete": {
+          "operationId": "delete-role",
+          "summary": "Delete a role (cascades to user-role and role-permission assignments)",
+          "tags": ["external-roles"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": { "success": { "type": "boolean" } },
+                    "required": ["success"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/users/roles": {
+        "delete": {
+          "operationId": "unassign-role",
+          "summary": "Remove a role from a user",
+          "tags": ["external-assignments"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": { "success": { "type": "boolean" } },
+                    "required": ["success"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/roles/permissions": {
+        "delete": {
+          "operationId": "unassign-permission",
+          "summary": "Remove a permission from a role",
+          "tags": ["external-assignments"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": { "success": { "type": "boolean" } },
+                    "required": ["success"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/users/{user_id}/roles": {
+        "get": {
+          "operationId": "list-user-roles",
+          "summary": "List all roles assigned to a user",
+          "tags": ["external-assignments"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "roles": {
+                        "type": "array",
+                        "items": { "type": "object" }
+                      },
+                      "name": { "type": "string" },
+                      "description": { "type": "string", "nullable": true },
+                      "assignedAt": { "type": "string" }
+                    },
+                    "required": ["roles", "name", "description", "assignedAt"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/roles/{role_id}/permissions": {
+        "get": {
+          "operationId": "list-role-permissions",
+          "summary": "List all permissions assigned to a role",
+          "tags": ["external-assignments"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "permissions": {
+                        "type": "array",
+                        "items": { "type": "object" }
+                      },
+                      "action": { "type": "string" },
+                      "description": { "type": "string", "nullable": true },
+                      "assignedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "permissions",
+                      "action",
+                      "description",
+                      "assignedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/db/query": {
+        "post": {
+          "operationId": "query-rows",
+          "summary": "Query rows from a database table",
+          "tags": ["external-db"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "rows": {
+                        "type": "array",
+                        "items": { "type": "object" }
+                      },
+                      "count": { "type": "number" }
+                    },
+                    "required": ["rows", "count"]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "table": { "type": "string" },
+                    "where": { "type": "object", "additionalProperties": true },
+                    "limit": { "type": "number" },
+                    "offset": { "type": "number" },
+                    "order_by": { "type": "string" },
+                    "order_dir": { "type": "string", "enum": ["asc", "desc"] }
+                  },
+                  "required": ["table"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/db/insert": {
+        "post": {
+          "operationId": "insert-row",
+          "summary": "Insert a row into a database table",
+          "tags": ["external-db"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "row": { "type": "object", "additionalProperties": true }
+                    },
+                    "required": ["row"]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "table": { "type": "string" },
+                    "data": { "type": "object", "additionalProperties": true }
+                  },
+                  "required": ["table", "data"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/db/update": {
+        "post": {
+          "operationId": "update-row",
+          "summary": "Update rows in a database table",
+          "tags": ["external-db"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "rows": {
+                        "type": "array",
+                        "items": { "type": "object" }
+                      },
+                      "count": { "type": "number" }
+                    },
+                    "required": ["rows", "count"]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "table": { "type": "string" },
+                    "where": { "type": "object", "additionalProperties": true },
+                    "data": { "type": "object", "additionalProperties": true }
+                  },
+                  "required": ["table", "where", "data"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/external/db/delete": {
+        "post": {
+          "operationId": "delete-row",
+          "summary": "Delete rows from a database table",
+          "tags": ["external-db"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": { "count": { "type": "number" } },
+                    "required": ["count"]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "table": { "type": "string" },
+                    "where": { "type": "object", "additionalProperties": true }
+                  },
+                  "required": ["table", "where"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/rbac/roles": {
+        "post": {
+          "operationId": "create-role",
+          "summary": "Create a new role",
+          "tags": ["rbac"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "name": { "type": "string" },
+                      "description": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "updatedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "description",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "description": { "type": "string" }
+                  },
+                  "required": ["name"]
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        },
+        "get": {
+          "operationId": "list-roles",
+          "summary": "List all roles",
+          "tags": ["rbac"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "roles": {
+                        "type": "array",
+                        "items": { "type": "object" }
+                      },
+                      "name": { "type": "string" },
+                      "description": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "updatedAt": { "type": "string" }
+                    },
+                    "required": [
+                      "roles",
+                      "name",
+                      "description",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        }
+      },
+      "/api/rbac/permissions": {
+        "post": {
+          "operationId": "create-permission",
+          "summary": "Create a new permission",
+          "tags": ["rbac"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "action": { "type": "string" },
+                      "description": { "type": "string", "nullable": true }
+                    },
+                    "required": ["id", "action", "description"]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "action": { "type": "string" },
+                    "description": { "type": "string" }
+                  },
+                  "required": ["action"]
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        },
+        "get": {
+          "operationId": "list-permissions",
+          "summary": "List all permissions",
+          "tags": ["rbac"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "permissions": {
+                        "type": "array",
+                        "items": { "type": "object" }
+                      },
+                      "action": { "type": "string" },
+                      "description": { "type": "string", "nullable": true }
+                    },
+                    "required": ["permissions", "action", "description"]
+                  }
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        }
+      },
+      "/api/rbac/roles/permissions": {
+        "post": {
+          "operationId": "assign-permission",
+          "summary": "Assign a permission to a role",
+          "tags": ["rbac"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "role_id": { "type": "string" },
+                      "permission_id": { "type": "string" },
+                      "assigned_at": { "type": "string" }
+                    },
+                    "required": ["role_id", "permission_id", "assigned_at"]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "role_id": { "type": "string" },
+                    "permission_id": { "type": "string" }
+                  },
+                  "required": ["role_id", "permission_id"]
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        }
+      },
+      "/api/rbac/users/roles": {
+        "post": {
+          "operationId": "assign-role",
+          "summary": "Assign a role to a user",
+          "tags": ["rbac"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "user_id": { "type": "string" },
+                      "role_id": { "type": "string" },
+                      "assigned_at": { "type": "string" }
+                    },
+                    "required": ["user_id", "role_id", "assigned_at"]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user_id": { "type": "string" },
+                    "role_id": { "type": "string" }
+                  },
+                  "required": ["user_id", "role_id"]
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        }
+      },
+      "/api/tasks": {
+        "post": {
+          "operationId": "create-task",
+          "summary": "Create a new task",
+          "tags": ["tasks"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "title": { "type": "string" },
+                      "createdAt": { "type": "string" }
+                    },
+                    "required": ["id", "title", "createdAt"]
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": { "type": "string" },
+                    "description": { "type": "string" },
+                    "dueDate": { "type": "string" }
+                  },
+                  "required": ["title"]
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        },
+        "get": {
+          "operationId": "list-tasks",
+          "summary": "List tasks with pagination",
+          "tags": ["tasks"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "tasks": {
+                        "type": "array",
+                        "items": { "type": "object" }
+                      },
+                      "title": { "type": "string" },
+                      "description": { "type": "string", "nullable": true },
+                      "dueDate": { "type": "string", "nullable": true },
+                      "createdAt": { "type": "string" },
+                      "total": { "type": "number" }
+                    },
+                    "required": [
+                      "tasks",
+                      "title",
+                      "description",
+                      "dueDate",
+                      "createdAt",
+                      "total"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        }
+      },
+      "/api/tasks/export": {
+        "post": {
+          "operationId": "export-report",
+          "summary": "Queue a task report export for async processing",
+          "tags": ["tasks"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "queued": { "type": "boolean" },
+                      "jobId": { "type": "string" }
+                    },
+                    "required": ["queued", "jobId"]
+                  }
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        }
+      },
+      "/api/tasks/live": {
+        "get": {
+          "operationId": "live-updates",
+          "summary": "Real-time task updates via WebSocket",
+          "tags": ["tasks"],
+          "responses": {
+            "200": {
+              "description": "Successful response",
+              "content": {
+                "application/json": {
+                  "schema": { "type": "object", "properties": {} }
+                }
+              }
+            }
+          },
+          "security": [{ "bearerAuth": [] }]
+        }
+      }
+    }
+  },
+  "mcp": {
+    "tools": [
+      {
+        "name": "create_task",
+        "description": "Create a new task with a title and optional description"
+      },
+      {
+        "name": "list_tasks",
+        "description": "List tasks with optional pagination (limit and offset)"
+      }
+    ]
+  }
+}

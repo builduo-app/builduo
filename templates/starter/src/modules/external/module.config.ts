@@ -1,0 +1,42 @@
+import { defineModule } from "@buildee/framework";
+
+// ── User CRUD ───────────────────────────────────────────────────────
+import { createUser } from "./services/create-user.js";
+import { listUsers } from "./services/list-users.js";
+import { getUser } from "./services/get-user.js";
+import { updateUser } from "./services/update-user.js";
+import { deleteUser } from "./services/delete-user.js";
+
+// ── Role CRUD (extends existing create/list) ────────────────────────
+import { getRole } from "./services/get-role.js";
+import { updateRole } from "./services/update-role.js";
+import { deleteRole } from "./services/delete-role.js";
+
+// ── Assignment management ───────────────────────────────────────────
+import { unassignRole } from "./services/unassign-role.js";
+import { unassignPermission } from "./services/unassign-permission.js";
+import { listUserRoles } from "./services/list-user-roles.js";
+import { listRolePermissions } from "./services/list-role-permissions.js";
+
+// ── Generic DB row CRUD ─────────────────────────────────────────────
+import { queryRows } from "./services/query-rows.js";
+import { insertRow } from "./services/insert-row.js";
+import { updateRow } from "./services/update-row.js";
+import { deleteRow } from "./services/delete-row.js";
+
+export default defineModule({
+  name: "external",
+  description: "External API for the main app — JWKS-authenticated CRUD for users, roles, permissions, and database rows",
+  env: [],
+  dependencies: [],
+  services: [
+    // Users
+    createUser, listUsers, getUser, updateUser, deleteUser,
+    // Roles
+    getRole, updateRole, deleteRole,
+    // Assignments
+    unassignRole, unassignPermission, listUserRoles, listRolePermissions,
+    // Generic DB
+    queryRows, insertRow, updateRow, deleteRow,
+  ],
+});

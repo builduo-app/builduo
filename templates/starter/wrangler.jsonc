@@ -1,0 +1,62 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "buildee",
+  "compatibility_date": "2025-08-03",
+  "compatibility_flags": ["nodejs_compat_v2"],
+  "main": "./src/index.tsx",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ORCHESTRATOR",
+        "class_name": "AIOrchestratorDO",
+      },
+      {
+        "name": "WS_SERVICES",
+        "class_name": "WebSocketServiceDO",
+      },
+    ],
+  },
+  "r2_buckets": [
+    {
+      "binding": "R2_BUCKET",
+      "bucket_name": "buildee-storage",
+    },
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "TASK_QUEUE",
+        "queue": "buildee-tasks",
+      },
+    ],
+    "consumers": [
+      {
+        "queue": "buildee-tasks",
+      },
+    ],
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"],
+  },
+  "browser": {
+    "binding": "BROWSER",
+  },
+  "ai": {
+    "binding": "AI",
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_classes": ["AIOrchestratorDO"],
+    },
+    {
+      "tag": "v2",
+      "new_classes": ["WebSocketServiceDO"],
+    },
+  ],
+}
