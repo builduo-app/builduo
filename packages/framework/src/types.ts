@@ -1,0 +1,164 @@
+import { z } from "zod";
+
+// ── Transport & HTTP ────────────────────────────────────────────────
+
+/** Transport type for service exposure */
+export type TransportType = "http" | "websocket";
+
+/** HTTP methods for API endpoints */
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+// ── Service Exposure (the "decorator") ──────────────────────────────
+
+/** Service exposure configuration */
+export interface ServiceExposure {
+  /** Expose as API endpoint */
+  api?: {
+    path: string;
+    method: HttpMethod;
+    description?: string;
+    tags?: string[];
+    transport?: TransportType; // defaults to "http"
+    auth?: boolean; // defaults to true
+    permission?: string; // e.g. "tasks:create"
+  };
+  /** Expose as MCP tool */
+  mcp?: {
+    name: string;
+    description: string;
+  };
+  /** Expose as cron-scheduled task */
+  schedule?: {
+    cron: string;
+  };
+  /** Expose as queue worker for long-running tasks */
+  queue?: {
+    name: string;
+    batchSize?: number; // default: 10
+    retries?: number; // default: 3
+  };
+}
+
+// ── Service Context ─────────────────────────────────────────────────
+
+/** The typed context injected into every service handler */
+export interface ServiceContext {
+  db: unknown; // DrizzleClient — typed at integration layer
+  r2: R2Bucket;
+  ai: Ai;
+  env: CloudflareBindings;
+  user?: unknown; // AuthUser — typed at auth layer
+  /** The raw incoming Request — available when the service is invoked via HTTP */
+  request?: Request;
+  waitUntil: (promise: Promise<unknown>) => void;
+  /** Enqueue a message to a named queue for async processing */
+  enqueue: <T>(queueName: string, payload: T) => Promise<void>;
+}
+
+// ── WebSocket Handler ───────────────────────────────────────────────
+
+/** Callbacks for WebSocket service lifecycle events */
+export interface WebSocketHandler {
+  /** Called when a message is received on the WebSocket */
+  onMessage: (
+    ctx: ServiceContext,
+    ws: WebSocket,
+    message: string | ArrayBuffer,
+  ) => Promise<void>;
+  /** Called when the WebSocket connection is closed */
+  onClose?: (
+    ctx: ServiceContext,
+    ws: WebSocket,
+    code: number,
+    reason: string,
+    wasClean: boolean,
+  ) => Promise<void>;
+  /** Called when a WebSocket error occurs */
+  onError?: (
+    ctx: ServiceContext,
+    ws: WebSocket,
+    error: unknown,
+  ) => Promise<void>;
+  /** Called once when the WebSocket connection is first accepted */
+  onOpen?: (ctx: ServiceContext, ws: WebSocket) => Promise<void>;
+}
+
+// ── Service Definition ──────────────────────────────────────────────
+
+/** A service definition combining handler + metadata */
+export interface ServiceDefinition<
+  TInput extends z.ZodType = z.ZodType,
+  TOutput extends z.ZodType = z.ZodType,
+> {
+  inputSchema: TInput;
+  outputSchema: TOutput;
+  exposure: ServiceExposure;
+  handler: (
+    ctx: ServiceContext,
+    input: z.infer<TInput>,
+  ) => Promise<z.infer<TOutput>>;
+  /** WebSocket lifecycle callbacks — required when transport is "websocket" */
+  websocket?: WebSocketHandler;
+}
+
+// ── Module Configuration ────────────────────────────────────────────
+
+/** Environment variable declaration */
+export interface EnvDeclaration {
+  name: string;
+  type: "string" | "number" | "boolean" | "secret";
+  description: string;
+  required: boolean;
+}
+
+/** Dependency declaration */
+export interface DependencyDeclaration {
+  package: string;
+  version: string;
+}
+
+/** Module configuration */
+export interface ModuleConfig {
+  name: string;
+  description?: string;
+  env: EnvDeclaration[];
+  dependencies: DependencyDeclaration[];
+  services: ServiceDefinition[];
+}
+
+// ── Error Types ─────────────────────────────────────────────────────
+
+/** Structured validation error returned by the framework */
+export class ValidationError extends Error {
+  public readonly error = "VALIDATION_ERROR" as const;
+  public readonly details: { field: string; message: string; code: string }[];
+
+  constructor(
+    message: string,
+    details: { field: string; message: string; code: string }[],
+  ) {
+    super(message);
+    this.name = "ValidationError";
+    this.details = details;
+  }
+}
+
+/** Typed service error that maps to HTTP status codes */
+export class ServiceError extends Error {
+  public readonly code: string;
+  public readonly statusCode: number;
+  public readonly details?: Record<string, unknown>;
+
+  constructor(
+    code: string,
+    message: string,
+    statusCode: number = 500,
+    details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "ServiceError";
+    this.code = code;
+    this.statusCode = statusCode;
+    this.details = details;
+  }
+}

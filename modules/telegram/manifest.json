@@ -1,0 +1,24 @@
+{
+  "name": "telegram",
+  "description": "Telegram Bot API — receive webhooks, send messages, and manage webhook configuration via grammY",
+  "version": "2.0.0",
+  "author": "Buildee",
+  "dependencies": {
+    "grammy": "^1.35.0"
+  },
+  "env": [
+    {
+      "name": "TELEGRAM_BOT_TOKEN",
+      "type": "secret",
+      "description": "Telegram Bot API token from BotFather",
+      "required": true
+    },
+    {
+      "name": "TELEGRAM_WEBHOOK_SECRET",
+      "type": "secret",
+      "description": "Secret token for validating incoming webhook requests",
+      "required": true
+    }
+  ],
+  "wrangler": {}
+}

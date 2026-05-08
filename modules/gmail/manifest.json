@@ -1,0 +1,18 @@
+{
+  "name": "gmail",
+  "description": "Gmail API — send, read, list, and search emails",
+  "version": "1.0.0",
+  "author": "Buildee",
+  "dependencies": {
+    "googleapis": "^144.0.0"
+  },
+  "env": [
+    {
+      "name": "GOOGLE_SERVICE_ACCOUNT_KEY",
+      "type": "secret",
+      "description": "Base64-encoded Google service account JSON key",
+      "required": true
+    }
+  ],
+  "wrangler": {}
+}

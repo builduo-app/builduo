@@ -1,0 +1,16 @@
+{
+  "name": "discord",
+  "description": "Discord webhook integration — send messages and create forum threads via Discord webhooks",
+  "version": "1.0.0",
+  "author": "Buildee",
+  "dependencies": {},
+  "env": [
+    {
+      "name": "DISCORD_WEBHOOK_URL",
+      "type": "secret",
+      "description": "Full Discord webhook URL",
+      "required": true
+    }
+  ],
+  "wrangler": {}
+}

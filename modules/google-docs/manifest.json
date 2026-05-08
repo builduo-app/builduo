@@ -1,0 +1,18 @@
+{
+  "name": "google-docs",
+  "description": "Google Docs API — create, read, and update documents",
+  "version": "1.0.0",
+  "author": "Buildee",
+  "dependencies": {
+    "googleapis": "^144.0.0"
+  },
+  "env": [
+    {
+      "name": "GOOGLE_SERVICE_ACCOUNT_KEY",
+      "type": "secret",
+      "description": "Base64-encoded Google service account JSON key",
+      "required": true
+    }
+  ],
+  "wrangler": {}
+}

@@ -1,0 +1,95 @@
+import type { z } from "zod";
+import type { ModuleConfig, ServiceDefinition } from "./types.js";
+
+// Re-export all core types
+export type {
+  TransportType,
+  HttpMethod,
+  ServiceExposure,
+  ServiceContext,
+  ServiceDefinition,
+  ModuleConfig,
+  EnvDeclaration,
+  DependencyDeclaration,
+  WebSocketHandler,
+} from "./types.js";
+
+export { ValidationError, ServiceError } from "./types.js";
+
+// Registry
+export { ModuleRegistry } from "./registry.js";
+export type { ValidationResult } from "./registry.js";
+
+// API Router
+export { ApiRouter } from "./api-router.js";
+
+// MCP Server
+export { McpServerAdapter } from "./mcp-server.js";
+
+// Scheduler
+export { Scheduler } from "./scheduler.js";
+
+// Queue Worker
+export { QueueWorker } from "./queue-worker.js";
+
+// Service Context Factory
+export { createServiceContext } from "./context.js";
+
+// Auth Middleware
+export { AuthMiddleware } from "./auth.js";
+export type { AuthUser, AuthSession, BetterAuthAPI } from "./auth.js";
+
+// RBAC Middleware
+export { RbacMiddleware, isValidPermission, hasPermission } from "./rbac.js";
+export type { PermissionResolver } from "./rbac.js";
+
+// Transport Layer
+export { TransportLayer } from "./transport.js";
+export type { TransportLayerOptions } from "./transport.js";
+
+// AI Orchestrator helpers (no cloudflare:workers dependency)
+export { buildToolDefinitions, conversationToAIMessages, executeToolCall, parseToolArguments } from "./orchestrator-helpers.js";
+export type { ConversationMessage, ToolCall, ToolResult, AIToolDefinition, OrchestratorConfig } from "./orchestrator-helpers.js";
+
+// Database Layer
+export { createDrizzleClient, aggregateSchemas } from "./database.js";
+export type { DrizzleClient } from "./database.js";
+
+// MCP Auth (OAuth 2 / RFC 9728 + RFC 8414)
+export {
+  mcpBearerAuth,
+  protectedResourceHandler,
+  authServerMetadataHandler,
+  buildProtectedResourceMetadata,
+  buildAuthServerMetadata,
+} from "./mcp-auth.js";
+export type { McpSessionValidator } from "./mcp-auth.js";
+
+// JWKS Auth (main app → generated app JWT verification)
+export { JwksClient, JwksError } from "./jwks.js";
+export type { JsonWebKeyRSA, JwksResponse, JwtClaims, JwksClientOptions } from "./jwks.js";
+export { JwksAuthMiddleware } from "./jwks-auth.js";
+export type { JwksAuthOptions } from "./jwks-auth.js";
+
+// ── Helper Functions ────────────────────────────────────────────────
+
+/**
+ * Identity helper that provides type inference for module configs.
+ * Returns the config as-is — the value is in the type checking.
+ */
+export function defineModule(config: ModuleConfig): ModuleConfig {
+  return config;
+}
+
+/**
+ * Identity helper that provides type inference for service definitions.
+ * Returns the definition as-is — the value is in the type checking.
+ */
+export function defineService<
+  TInput extends z.ZodType,
+  TOutput extends z.ZodType,
+>(
+  definition: ServiceDefinition<TInput, TOutput>,
+): ServiceDefinition<TInput, TOutput> {
+  return definition;
+}
