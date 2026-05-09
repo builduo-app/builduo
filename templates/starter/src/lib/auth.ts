@@ -14,7 +14,7 @@ export function createAuth(env: CloudflareBindings) {
 
   return betterAuth({
     database: drizzleAdapter(db, { provider: "pg" }),
-    baseURL: env.BETTER_AUTH_URL,
+    baseURL: env.BASE_URL,
     secret: env.BETTER_AUTH_SECRET,
     basePath: "/api/auth",
     socialProviders: {
