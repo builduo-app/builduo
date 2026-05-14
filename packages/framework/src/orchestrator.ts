@@ -384,7 +384,16 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
       enqueue: async <T>(queueName: string, payload: T): Promise<void> => {
         const queue = (this.env as Record<string, unknown>)[queueName] as Queue | undefined;
         if (!queue) throw new Error(`Queue binding "${queueName}" not found in environment`);
-        await queue.send(payload);
+
+        const scriptName = (this.env as Record<string, unknown>)["WORKER_NAME"] as string | undefined;
+        if (!scriptName) {
+          throw new Error(
+            'WORKER_NAME environment variable is required for queue dispatch. ' +
+            'Set it to this worker\'s script name in the dispatch namespace.',
+          );
+        }
+
+        await queue.send({ scriptName, handler: queueName, payload });
       },
     };
   }

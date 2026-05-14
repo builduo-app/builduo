@@ -5,6 +5,7 @@ function makeEnv(extras: Record<string, unknown> = {}): CloudflareBindings {
   return {
     R2_BUCKET: { put: vi.fn() } as unknown as R2Bucket,
     AI: { run: vi.fn() } as unknown as Ai,
+    WORKER_NAME: "test-worker",
     ...extras,
   } as unknown as CloudflareBindings;
 }
@@ -71,7 +72,7 @@ describe("createServiceContext", () => {
   });
 
   describe("enqueue", () => {
-    it("sends payload to the named queue binding", async () => {
+    it("sends envelope with scriptName, handler, and payload to the named queue binding", async () => {
       const sendFn = vi.fn().mockResolvedValue(undefined);
       const env = makeEnv({ "email-queue": { send: sendFn } });
       const ctx = createServiceContext(env, makeExecCtx());
@@ -79,7 +80,11 @@ describe("createServiceContext", () => {
       await ctx.enqueue("email-queue", { to: "a@b.com" });
 
       expect(sendFn).toHaveBeenCalledOnce();
-      expect(sendFn).toHaveBeenCalledWith({ to: "a@b.com" });
+      expect(sendFn).toHaveBeenCalledWith({
+        scriptName: "test-worker",
+        handler: "email-queue",
+        payload: { to: "a@b.com" },
+      });
     });
 
     it("throws when the queue binding does not exist", async () => {
@@ -87,6 +92,20 @@ describe("createServiceContext", () => {
 
       await expect(ctx.enqueue("missing-queue", {})).rejects.toThrow(
         'Queue binding "missing-queue" not found in environment',
+      );
+    });
+
+    it("throws when WORKER_NAME is not set", async () => {
+      const sendFn = vi.fn().mockResolvedValue(undefined);
+      const env = {
+        R2_BUCKET: { put: vi.fn() } as unknown as R2Bucket,
+        AI: { run: vi.fn() } as unknown as Ai,
+        "task-queue": { send: sendFn },
+      } as unknown as CloudflareBindings;
+      const ctx = createServiceContext(env, makeExecCtx());
+
+      await expect(ctx.enqueue("task-queue", { x: 1 })).rejects.toThrow(
+        "WORKER_NAME environment variable is required",
       );
     });
 

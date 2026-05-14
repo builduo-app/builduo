@@ -1,6 +1,20 @@
 import type { ServiceContext } from "./types.js";
 
 /**
+ * The message envelope sent to the queue. The queue-consumer router
+ * uses `scriptName` and `handler` to dispatch back to the correct
+ * user Worker in the dispatch namespace.
+ */
+export interface QueueEnvelope<T = unknown> {
+  /** The script name of this user Worker in the dispatch namespace */
+  scriptName: string;
+  /** The queue binding name — used to route to the correct service handler */
+  handler: string;
+  /** The actual service payload */
+  payload: T;
+}
+
+/**
  * Create a fully-populated ServiceContext from Cloudflare env bindings
  * and execution context.
  *
@@ -29,7 +43,26 @@ export function createServiceContext(
           `Queue binding "${queueName}" not found in environment`,
         );
       }
-      await queue.send(payload);
+
+      // Resolve the worker's script name from the WORKER_NAME env var.
+      // This is required for the queue-consumer router to dispatch back.
+      const scriptName = (env as Record<string, unknown>)["WORKER_NAME"] as
+        | string
+        | undefined;
+      if (!scriptName) {
+        throw new Error(
+          'WORKER_NAME environment variable is required for queue dispatch. ' +
+          'Set it to this worker\'s script name in the dispatch namespace.',
+        );
+      }
+
+      const envelope: QueueEnvelope<T> = {
+        scriptName,
+        handler: queueName,
+        payload,
+      };
+
+      await queue.send(envelope);
     },
   };
 }

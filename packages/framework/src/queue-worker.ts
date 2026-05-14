@@ -4,6 +4,9 @@ import type { ServiceContext } from "./types.js";
 /**
  * Handles Cloudflare Queue messages by routing each batch
  * to the correct queue-registered service handler based on queue name.
+ *
+ * Also provides `handleJobRequest()` for processing dispatched job
+ * requests from the queue-consumer router (Workers for Platforms pattern).
  */
 export class QueueWorker {
   constructor(
@@ -15,7 +18,7 @@ export class QueueWorker {
   ) {}
 
   /**
-   * Handle a batch of queue messages.
+   * Handle a batch of queue messages (direct consumer mode).
    * Looks up the service registered for the batch's queue name
    * and invokes its handler for each message individually.
    */
@@ -59,6 +62,78 @@ export class QueueWorker {
         // Let Cloudflare Queues retry policy handle the retry
         message.retry();
       }
+    }
+  }
+
+  /**
+   * Handle a dispatched job request from the queue-consumer router.
+   *
+   * The queue-consumer router sends a POST to /__jobs with:
+   *   { handler: "<queue-binding-name>", payload: <original-payload> }
+   *
+   * This method looks up the service registered for that queue name
+   * and invokes its handler with the payload.
+   *
+   * @returns A Response — 200 on success, 404 if no handler, 500 on error.
+   */
+  async handleJobRequest(
+    request: Request,
+    env: CloudflareBindings,
+    ctx: ExecutionContext,
+  ): Promise<Response> {
+    let body: { handler: string; payload: unknown };
+
+    try {
+      body = await request.json() as { handler: string; payload: unknown };
+    } catch {
+      return new Response(
+        JSON.stringify({ error: "INVALID_BODY", message: "Expected JSON with handler and payload" }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    const { handler: queueName, payload } = body;
+
+    if (!queueName) {
+      return new Response(
+        JSON.stringify({ error: "MISSING_HANDLER", message: "handler field is required" }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    const services = this.registry.getQueueServices();
+    const service = services.find((s) => s.exposure.queue?.name === queueName);
+
+    if (!service) {
+      console.error(
+        `[QueueWorker] No service registered for queue "${queueName}" at ${new Date().toISOString()}`,
+      );
+      return new Response(
+        JSON.stringify({ error: "NOT_FOUND", message: `No handler for queue "${queueName}"` }),
+        { status: 404, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    try {
+      const serviceCtx = this.createContext(env, ctx);
+      await service.handler(serviceCtx, payload);
+      return new Response(
+        JSON.stringify({ success: true }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      const stack = err instanceof Error ? err.stack : undefined;
+
+      console.error(
+        `[QueueWorker] Error in dispatched job "${queueName}" at ${new Date().toISOString()}: ${errorMessage}`,
+        ...(stack ? [stack] : []),
+      );
+
+      return new Response(
+        JSON.stringify({ error: "HANDLER_ERROR", message: errorMessage }),
+        { status: 500, headers: { "Content-Type": "application/json" } },
+      );
     }
   }
 }

@@ -51,7 +51,13 @@ export interface ServiceContext {
   /** The raw incoming Request — available when the service is invoked via HTTP */
   request?: Request;
   waitUntil: (promise: Promise<unknown>) => void;
-  /** Enqueue a message to a named queue for async processing */
+  /**
+   * Enqueue a message to a named queue for async processing.
+   *
+   * When running in Workers for Platforms, the message is wrapped with
+   * routing metadata (scriptName + handler) so the queue-consumer router
+   * can dispatch it back to this user Worker's /__jobs endpoint.
+   */
   enqueue: <T>(queueName: string, payload: T) => Promise<void>;
 }
 

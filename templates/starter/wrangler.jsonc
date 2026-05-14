@@ -34,11 +34,6 @@
         "queue": "buildee-tasks",
       },
     ],
-    "consumers": [
-      {
-        "queue": "buildee-tasks",
-      },
-    ],
   },
   "triggers": {
     "crons": ["*/5 * * * *"],

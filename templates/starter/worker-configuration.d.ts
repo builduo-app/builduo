@@ -13,6 +13,7 @@ declare namespace Cloudflare {
 		AI: Ai;
 		ASSETS: Fetcher;
 		DATABASE_URL: string;
+		WORKER_NAME: string;
 		ORCHESTRATOR: DurableObjectNamespace<import("./src/index").AIOrchestratorDO>;
 		WS_SERVICES: DurableObjectNamespace<import("./src/index").WebSocketServiceDO>;
 	}

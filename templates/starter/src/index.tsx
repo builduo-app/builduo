@@ -156,6 +156,17 @@ app.use("*", async (c, next) => {
 const apiApp = apiRouter.buildRoutes(contextFromHono);
 app.route("/", apiApp);
 
+// ── Queue Job Dispatch (Workers for Platforms) ──────────────────────
+// The queue-consumer router dispatches jobs here via POST /__jobs.
+// This allows the user Worker to process queue messages without being
+// a direct queue consumer (which isn't supported in dispatch namespaces).
+
+app.post("/__jobs", async (c) => {
+  const env = c.env as CloudflareBindings;
+  const execCtx = c.executionCtx as ExecutionContext;
+  return queueWorker.handleJobRequest(c.req.raw, env, execCtx);
+});
+
 // ── MCP Endpoint ────────────────────────────────────────────────────
 
 if (appConfig.features.mcp) {

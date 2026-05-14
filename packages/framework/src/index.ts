@@ -34,6 +34,7 @@ export { QueueWorker } from "./queue-worker.js";
 
 // Service Context Factory
 export { createServiceContext } from "./context.js";
+export type { QueueEnvelope } from "./context.js";
 
 // Auth Middleware
 export { AuthMiddleware } from "./auth.js";
