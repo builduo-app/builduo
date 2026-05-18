@@ -16,8 +16,6 @@ import type { ModuleConfig } from "@buildee/framework";
 // ── Module Imports ──────────────────────────────────────────────────
 // Each module is imported here and listed in the modules array below.
 // The scaffold and install scripts append to this section automatically.
-
-import tasksModule from "./modules/tasks/module.config.js";
 import rbacModule from "./modules/rbac/module.config.js";
 import externalModule from "./modules/external/module.config.js";
 import mainTelegramModule from "./modules/main-telegram/module.config.js";
@@ -58,7 +56,6 @@ const config: AppConfig = {
   name: "buildee",
 
   modules: [
-    tasksModule,
     rbacModule,
     externalModule,
     mainTelegramModule,

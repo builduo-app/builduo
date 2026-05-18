@@ -5,6 +5,4 @@
  * from a single entry point. When you add a new module with DB tables,
  * add a re-export line here.
  */
-
-export * from "../modules/tasks/schemas/db.js";
 export * from "../modules/rbac/schemas/db.js";
