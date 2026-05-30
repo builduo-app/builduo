@@ -125,8 +125,6 @@ Injected into every handler:
 
 ```bash
 pnpm dev                          # wrangler dev on port 5173
-pnpm test                         # vitest --run
-pnpm run deploy                   # build + wrangler deploy
 pnpm run cf-typegen               # regenerate worker-configuration.d.ts
 pnpm run scaffold:module <name>   # scaffold a new module
 pnpm run scaffold:service <module> <service> [--method GET|POST|...] [--mcp] [--cron "..."] [--queue <name>] [--ws]

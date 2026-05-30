@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { DrizzleClient } from "./database.js";
+import type { AuthUser } from "./auth.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
 
@@ -43,11 +45,11 @@ export interface ServiceExposure {
 
 /** The typed context injected into every service handler */
 export interface ServiceContext {
-  db: unknown; // DrizzleClient — typed at integration layer
+  db: DrizzleClient;
   r2: R2Bucket;
   ai: Ai;
   env: CloudflareBindings;
-  user?: unknown; // AuthUser — typed at auth layer
+  user?: AuthUser;
   /** The raw incoming Request — available when the service is invoked via HTTP */
   request?: Request;
   waitUntil: (promise: Promise<unknown>) => void;
