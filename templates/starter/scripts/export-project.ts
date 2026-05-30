@@ -33,7 +33,7 @@ function extractExposureBlock(source: string): Record<string, any> | null {
   if (idx === -1) return null;
 
   // Find the opening brace after "exposure:"
-  let start = source.indexOf("{", idx);
+  const start = source.indexOf("{", idx);
   if (start === -1) return null;
 
   let depth = 0;

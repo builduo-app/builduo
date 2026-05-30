@@ -41,7 +41,6 @@ export class WorkersAIClient extends LLMClient {
       this.modelName as keyof AiModels,
       {
         messages: options.messages,
-        // @ts-ignore — Stagehand tool definitions
         tools: options.tools,
         response_format: schema
           ? { type: "json_schema", json_schema: zodToJsonSchema(schema) }
