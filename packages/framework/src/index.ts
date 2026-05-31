@@ -72,6 +72,19 @@ export type { JsonWebKeyRSA, JwksResponse, JwtClaims, JwksClientOptions } from "
 export { JwksAuthMiddleware } from "./jwks-auth.js";
 export type { JwksAuthOptions } from "./jwks-auth.js";
 
+// App Builder (high-level app wiring)
+export { AppBuilder } from "./app-builder.js";
+export type {
+  AppBuilderConfig,
+  AppFeatures,
+  AppOrchestratorConfig,
+  AuthHandler,
+  CreateAuthFn,
+  DecryptPasswordFn,
+  AuthPages,
+  BuiltApp,
+} from "./app-builder.js";
+
 // ── Helper Functions ────────────────────────────────────────────────
 
 /**

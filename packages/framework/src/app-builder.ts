@@ -1,0 +1,431 @@
+import { Hono } from "hono";
+import type { MiddlewareHandler, Context } from "hono";
+import type { ModuleConfig } from "./types.js";
+import type { ServiceContext } from "./types.js";
+import type { BetterAuthAPI, AuthUser } from "./auth.js";
+import type { PermissionResolver } from "./rbac.js";
+import type { DrizzleClient } from "./database.js";
+import { ModuleRegistry } from "./registry.js";
+import { ApiRouter } from "./api-router.js";
+import { McpServerAdapter } from "./mcp-server.js";
+import { Scheduler } from "./scheduler.js";
+import { QueueWorker } from "./queue-worker.js";
+import { AuthMiddleware } from "./auth.js";
+import { RbacMiddleware } from "./rbac.js";
+import { createServiceContext } from "./context.js";
+import { createDrizzleClient } from "./database.js";
+import { buildToolDefinitions } from "./orchestrator-helpers.js";
+import {
+  protectedResourceHandler,
+  authServerMetadataHandler,
+  mcpBearerAuth,
+} from "./mcp-auth.js";
+import { JwksAuthMiddleware } from "./jwks-auth.js";
+import { WebSocketServiceDO } from "./ws-service-do.js";
+
+// ── Types ───────────────────────────────────────────────────────────
+
+/** Feature flags — toggle entire subsystems on/off */
+export interface AppFeatures {
+  /** Mount the /mcp endpoint (MCP tool server with OAuth) */
+  mcp?: boolean;
+  /** Mount /api/external/* routes (JWKS-authenticated external API) */
+  externalApi?: boolean;
+  /** Mount /chat WebSocket endpoint (AI orchestrator) */
+  chat?: boolean;
+  /** Mount /api/auth/* and auth pages (/login, /signup) */
+  auth?: boolean;
+}
+
+/** AI orchestrator settings */
+export interface AppOrchestratorConfig {
+  /** System prompt prepended to every AI conversation */
+  systemPrompt: string;
+  /** Workers AI model identifier */
+  model: string;
+  /** Max tool-call rounds before forcing a text response */
+  maxToolRounds: number;
+}
+
+/**
+ * Auth handler shape that the application provides.
+ * The framework doesn't depend on better-auth directly — it only
+ * needs this interface to wire up routes.
+ */
+export interface AuthHandler {
+  /** Handle any auth request (sign-in, sign-up, session, etc.) */
+  handler: (request: Request) => Response | Promise<Response>;
+  /** API for programmatic session access */
+  api: {
+    getSession: (ctx: { headers: Headers }) => Promise<any>;
+  };
+}
+
+/** Factory that creates an auth handler from the environment bindings */
+export type CreateAuthFn = (env: any) => AuthHandler;
+
+/** Optional password decryption function for client-side encryption */
+export type DecryptPasswordFn = (
+  encryptedPassword: string,
+  privateKey: any,
+) => Promise<string>;
+
+/** Optional page render callbacks for auth pages */
+export interface AuthPages {
+  login?: (c: Context) => Response | Promise<Response>;
+  signup?: (c: Context) => Response | Promise<Response>;
+}
+
+/** Configuration passed to the AppBuilder */
+export interface AppBuilderConfig {
+  /** Display name for the application */
+  name?: string;
+
+  /** Modules to register with the framework */
+  modules: ModuleConfig[];
+
+  /** Feature flags */
+  features: AppFeatures;
+
+  /** AI orchestrator settings (required if features.chat is true) */
+  orchestrator?: AppOrchestratorConfig;
+
+  // ── User-provided hooks ─────────────────────────────────────────
+
+  /**
+   * Factory that creates an auth handler from env bindings.
+   * Required if features.auth or features.mcp is true.
+   */
+  createAuth?: CreateAuthFn;
+
+  /**
+   * Optional password decryption function.
+   * When provided, the framework intercepts email sign-up/sign-in
+   * requests and decrypts the password before forwarding to the auth handler.
+   */
+  decryptPassword?: DecryptPasswordFn;
+
+  /**
+   * Permission resolver for RBAC.
+   * If not provided, RBAC middleware is disabled.
+   */
+  permissionResolver?: PermissionResolver;
+
+  /**
+   * Auth page render callbacks.
+   * If not provided, /login and /signup routes are not mounted.
+   */
+  pages?: AuthPages;
+
+  /**
+   * Hono renderer middleware (e.g. jsxRenderer).
+   * Applied globally if provided.
+   */
+  renderer?: MiddlewareHandler;
+
+  /**
+   * Additional middleware to apply before all routes.
+   * Useful for CORS, logging, etc.
+   */
+  globalMiddleware?: MiddlewareHandler[];
+}
+
+/** The result of building an app — includes the Hono app and worker lifecycle handlers */
+export interface BuiltApp {
+  /** The fully-wired Hono application */
+  app: Hono<{ Bindings: CloudflareBindings }>;
+
+  /** Cloudflare scheduled event handler */
+  scheduled: (
+    controller: ScheduledController,
+    env: CloudflareBindings,
+    ctx: ExecutionContext,
+  ) => Promise<void>;
+
+  /** Cloudflare queue event handler */
+  queue: (
+    batch: MessageBatch,
+    env: CloudflareBindings,
+    ctx: ExecutionContext,
+  ) => Promise<void>;
+
+  /** The module registry (exposed for advanced use cases) */
+  registry: ModuleRegistry;
+}
+
+// ── AppBuilder ──────────────────────────────────────────────────────
+
+/**
+ * Builds a fully-wired Hono application from declarative configuration.
+ *
+ * Encapsulates all the "infrastructure plumbing" that every app on the
+ * platform needs: auth routes, MCP endpoint, JWKS external API,
+ * AI orchestrator chat, queue dispatch, env validation, etc.
+ *
+ * The boilerplate only needs to provide app-specific implementations
+ * (auth factory, pages, permission resolver) and the builder handles
+ * the rest.
+ */
+export class AppBuilder {
+  build(config: AppBuilderConfig): BuiltApp {
+    const {
+      modules,
+      features,
+      orchestrator,
+      createAuth,
+      decryptPassword,
+      permissionResolver,
+      pages,
+      renderer,
+      globalMiddleware,
+    } = config;
+
+    // ── Module Registry ───────────────────────────────────────────
+
+    const registry = new ModuleRegistry();
+    for (const mod of modules) {
+      registry.register(mod);
+    }
+
+    // ── Auth & RBAC Setup ─────────────────────────────────────────
+
+    let cachedDb: DrizzleClient | null = null;
+    let currentAuthApi: BetterAuthAPI = { getSession: async () => null };
+
+    const authMiddleware = new AuthMiddleware({
+      getSession: (ctx) => currentAuthApi.getSession(ctx),
+    });
+
+    const rbacMiddleware = permissionResolver
+      ? new RbacMiddleware(permissionResolver)
+      : undefined;
+
+    // ── Context Factories ─────────────────────────────────────────
+
+    function contextFromEnv(env: CloudflareBindings, ctx: ExecutionContext): ServiceContext {
+      return createServiceContext(env, ctx);
+    }
+
+    function contextFromHono(c: Context): ServiceContext {
+      const env = c.env as CloudflareBindings;
+      const execCtx = c.executionCtx as ExecutionContext;
+      const user = AuthMiddleware.getUserFromContext(c);
+      return createServiceContext(env, execCtx, { db: cachedDb, user, request: c.req.raw });
+    }
+
+    // ── Exposure Layers ───────────────────────────────────────────
+
+    const apiRouter = new ApiRouter(registry, authMiddleware.middleware(), rbacMiddleware);
+    const mcpAdapter = new McpServerAdapter(registry, contextFromHono);
+    const scheduler = new Scheduler(registry, contextFromEnv);
+    const queueWorker = new QueueWorker(registry, contextFromEnv);
+
+    mcpAdapter.registerTools();
+
+    // Register WebSocket handlers
+    for (const service of registry.getApiServices()) {
+      if (service.exposure.api?.transport === "websocket" && service.websocket) {
+        WebSocketServiceDO.registerHandler(
+          service.exposure.api.path,
+          service.websocket,
+          () => contextFromEnv({} as CloudflareBindings, {} as ExecutionContext),
+        );
+      }
+    }
+
+    // ── Hono App ──────────────────────────────────────────────────
+
+    const app = new Hono<{ Bindings: CloudflareBindings }>();
+
+    // Apply renderer if provided
+    if (renderer) {
+      app.use(renderer);
+    }
+
+    // Apply global middleware
+    if (globalMiddleware) {
+      for (const mw of globalMiddleware) {
+        app.use(mw);
+      }
+    }
+
+    // ── Auth Pages & Handler ──────────────────────────────────────
+
+    if (features.auth && createAuth) {
+      // Mount auth pages if provided
+      if (pages?.login) {
+        app.get("/login", pages.login);
+      }
+      if (pages?.signup) {
+        app.get("/signup", pages.signup);
+      }
+
+      // Expose the public key so the client can encrypt passwords
+      app.get("/api/auth/public-key", (c) => {
+        const publicKey = (c.env as any).PASSWORD_PUBLIC_KEY;
+        if (!publicKey) {
+          return c.json({ error: "Password encryption not configured" }, 500);
+        }
+        return c.json({ publicKey: JSON.parse(publicKey) });
+      });
+
+      // Intercept email/password requests to decrypt the password before
+      // forwarding to the auth handler
+      app.on(["GET", "POST"], "/api/auth/*", async (c) => {
+        const auth = createAuth(c.env);
+        const privateKeyRaw = (c.env as any).PASSWORD_PRIVATE_KEY;
+
+        // If this is a sign-up or sign-in email request with an encrypted password, decrypt it
+        const url = new URL(c.req.url);
+        const isEmailAuth =
+          url.pathname === "/api/auth/sign-up/email" ||
+          url.pathname === "/api/auth/sign-in/email";
+
+        if (isEmailAuth && c.req.method === "POST" && privateKeyRaw && decryptPassword) {
+          try {
+            const body = await c.req.json();
+            if (body.password && body.encrypted) {
+              const privateKey = JSON.parse(privateKeyRaw);
+              const decryptedPassword = await decryptPassword(body.password, privateKey);
+              // Rebuild the request with the decrypted password
+              const { encrypted, ...rest } = body;
+              const newBody = { ...rest, password: decryptedPassword };
+              const newRequest = new Request(c.req.raw.url, {
+                method: c.req.raw.method,
+                headers: c.req.raw.headers,
+                body: JSON.stringify(newBody),
+              });
+              return auth.handler(newRequest);
+            }
+          } catch (e) {
+            // If decryption fails, fall through to normal handling
+            // (supports non-encrypted clients as fallback)
+            console.error("Password decryption failed:", e);
+          }
+        }
+
+        return auth.handler(c.req.raw);
+      });
+    }
+
+    // ── MCP OAuth Discovery ───────────────────────────────────────
+
+    if (features.mcp) {
+      app.get("/.well-known/oauth-protected-resource", protectedResourceHandler());
+      app.get("/.well-known/oauth-authorization-server", authServerMetadataHandler());
+    }
+
+    // ── Per-Request Init Middleware ───────────────────────────────
+
+    let envValidated = false;
+    app.use("*", async (c, next) => {
+      if (!envValidated) {
+        const result = registry.validateEnv(c.env as unknown as Record<string, unknown>);
+        if (!result.success) {
+          for (const err of result.errors) {
+            console.error(`[Startup] ${err.message}`);
+          }
+        }
+        envValidated = true;
+      }
+      if (!cachedDb && (c.env as any).DATABASE_URL) {
+        cachedDb = createDrizzleClient(c.env as any);
+      }
+      if (createAuth) {
+        const auth = createAuth(c.env);
+        currentAuthApi = { getSession: (ctx) => auth.api.getSession(ctx) };
+      }
+      await next();
+    });
+
+    // ── API Routes ────────────────────────────────────────────────
+
+    const apiApp = apiRouter.buildRoutes(contextFromHono);
+    app.route("/", apiApp);
+
+    // ── Queue Job Dispatch ────────────────────────────────────────
+
+    app.post("/__jobs", async (c) => {
+      const env = c.env as CloudflareBindings;
+      const execCtx = c.executionCtx as ExecutionContext;
+      return queueWorker.handleJobRequest(c.req.raw, env, execCtx);
+    });
+
+    // ── MCP Endpoint ──────────────────────────────────────────────
+
+    if (features.mcp && createAuth) {
+      app.all("/mcp", mcpBearerAuth(async (env, headers) => {
+        const auth = createAuth(env);
+        return auth.api.getSession({ headers }) as any;
+      }), (c) => mcpAdapter.handleRequest(c));
+    }
+
+    // ── External API (JWKS) ───────────────────────────────────────
+
+    if (features.externalApi) {
+      let jwksAuth: JwksAuthMiddleware | null = null;
+
+      app.use("/api/external/*", async (c, next) => {
+        const env = c.env as CloudflareBindings;
+        const jwksUrl = (env as any).JWKS_URL as string | undefined;
+
+        if (!jwksUrl) {
+          return c.json(
+            { error: "CONFIGURATION_ERROR", message: "JWKS_URL not configured" },
+            500,
+          );
+        }
+
+        if (!jwksAuth) {
+          jwksAuth = new JwksAuthMiddleware({
+            jwksUrl,
+            issuer: (env as any).JWKS_ISSUER,
+            audience: (env as any).JWKS_AUDIENCE,
+          });
+        }
+
+        return jwksAuth.middleware()(c, next);
+      });
+    }
+
+    // ── AI Orchestrator Chat ──────────────────────────────────────
+
+    if (features.chat && orchestrator) {
+      let orchestratorConfigured = false;
+
+      app.all("/chat", async (c) => {
+        const env = c.env as CloudflareBindings;
+        const id = env.ORCHESTRATOR.idFromName("default");
+        const stub = env.ORCHESTRATOR.get(id);
+
+        if (!orchestratorConfigured) {
+          const tools = buildToolDefinitions(registry.getMcpServices());
+          await stub.fetch(new Request("https://orchestrator/configure", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              tools,
+              config: {
+                systemPrompt: orchestrator.systemPrompt,
+                model: orchestrator.model,
+                maxToolRounds: orchestrator.maxToolRounds,
+              },
+            }),
+          }));
+          orchestratorConfigured = true;
+        }
+
+        return stub.fetch(c.req.raw);
+      });
+    }
+
+    // ── Return Built App ──────────────────────────────────────────
+
+    return {
+      app,
+      scheduled: (controller, env, ctx) => scheduler.handleScheduled(controller, env, ctx),
+      queue: (batch, env, ctx) => queueWorker.handleQueue(batch, env, ctx),
+      registry,
+    };
+  }
+}
