@@ -1,4 +1,4 @@
-/** Login page — server-rendered with client-side OAuth triggers */
+/** Login page — server-rendered with client-side OAuth triggers and email/password */
 export function LoginPage() {
   return (
     <div class="auth-container">
@@ -49,6 +49,40 @@ export function LoginPage() {
           <span>or</span>
         </div>
 
+        <form id="login-form" class="auth-form">
+          <div class="auth-field">
+            <label for="email" class="auth-label">Email</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              required
+              autocomplete="email"
+              class="auth-input"
+              placeholder="you@example.com"
+            />
+          </div>
+
+          <div class="auth-field">
+            <label for="password" class="auth-label">Password</label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              required
+              autocomplete="current-password"
+              class="auth-input"
+              placeholder="Your password"
+            />
+          </div>
+
+          <div id="login-error" class="auth-error" style="display:none"></div>
+
+          <button type="submit" class="auth-btn auth-btn-primary">
+            Sign in
+          </button>
+        </form>
+
         <p class="auth-footer">
           Don't have an account?{" "}
           <a href="/signup" class="auth-link">
@@ -60,11 +94,76 @@ export function LoginPage() {
       <script
         dangerouslySetInnerHTML={{
           __html: `
-          document.getElementById('google-signin').addEventListener('click', async () => {
+          // OAuth providers
+          document.getElementById('google-signin').addEventListener('click', () => {
             window.location.href = '/api/auth/sign-in/social?provider=google';
           });
-          document.getElementById('github-signin').addEventListener('click', async () => {
+          document.getElementById('github-signin').addEventListener('click', () => {
             window.location.href = '/api/auth/sign-in/social?provider=github';
+          });
+
+          // Email/password sign-in with end-to-end encryption
+          document.getElementById('login-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errorEl = document.getElementById('login-error');
+            errorEl.style.display = 'none';
+
+            const email = document.getElementById('email').value.trim();
+            const password = document.getElementById('password').value;
+
+            try {
+              // Fetch the server's public key for password encryption
+              const keyRes = await fetch('/api/auth/public-key');
+              const keyData = await keyRes.json();
+
+              let body;
+              if (keyData.publicKey) {
+                // Import the RSA-OAEP public key
+                const publicKey = await crypto.subtle.importKey(
+                  'jwk',
+                  keyData.publicKey,
+                  { name: 'RSA-OAEP', hash: 'SHA-256' },
+                  false,
+                  ['encrypt']
+                );
+
+                // Encrypt the password
+                const encoded = new TextEncoder().encode(password);
+                const encrypted = await crypto.subtle.encrypt(
+                  { name: 'RSA-OAEP' },
+                  publicKey,
+                  encoded
+                );
+
+                // Convert to base64
+                const encryptedBase64 = btoa(
+                  String.fromCharCode(...new Uint8Array(encrypted))
+                );
+
+                body = { email, password: encryptedBase64, encrypted: true };
+              } else {
+                // Fallback: no encryption configured (dev mode)
+                body = { email, password };
+              }
+
+              const res = await fetch('/api/auth/sign-in/email', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+              });
+
+              if (res.ok) {
+                window.location.href = '/';
+              } else {
+                const data = await res.json().catch(() => ({}));
+                errorEl.textContent = data.message || 'Invalid email or password.';
+                errorEl.style.display = 'block';
+              }
+            } catch (err) {
+              errorEl.textContent = 'An unexpected error occurred. Please try again.';
+              errorEl.style.display = 'block';
+              console.error('Login error:', err);
+            }
           });
         `,
         }}

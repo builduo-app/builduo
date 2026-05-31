@@ -1,10 +1,10 @@
-/** Signup page — server-rendered with client-side OAuth triggers */
+/** Signup page — server-rendered with client-side OAuth triggers and email/password */
 export function SignupPage() {
   return (
     <div class="auth-container">
       <div class="auth-card">
         <h1 class="auth-title">Create an account</h1>
-        <p class="auth-subtitle">Get started with one of these providers</p>
+        <p class="auth-subtitle">Get started for free</p>
 
         <div class="auth-providers">
           <button
@@ -49,6 +49,54 @@ export function SignupPage() {
           <span>or</span>
         </div>
 
+        <form id="signup-form" class="auth-form">
+          <div class="auth-field">
+            <label for="name" class="auth-label">Full name</label>
+            <input
+              id="name"
+              name="name"
+              type="text"
+              required
+              autocomplete="name"
+              class="auth-input"
+              placeholder="Jane Doe"
+            />
+          </div>
+
+          <div class="auth-field">
+            <label for="email" class="auth-label">Email</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              required
+              autocomplete="email"
+              class="auth-input"
+              placeholder="you@example.com"
+            />
+          </div>
+
+          <div class="auth-field">
+            <label for="password" class="auth-label">Password</label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              required
+              minlength={8}
+              autocomplete="new-password"
+              class="auth-input"
+              placeholder="Min. 8 characters"
+            />
+          </div>
+
+          <div id="signup-error" class="auth-error" style="display:none"></div>
+
+          <button type="submit" class="auth-btn auth-btn-primary">
+            Create account
+          </button>
+        </form>
+
         <p class="auth-footer">
           Already have an account?{" "}
           <a href="/login" class="auth-link">
@@ -60,11 +108,77 @@ export function SignupPage() {
       <script
         dangerouslySetInnerHTML={{
           __html: `
-          document.getElementById('google-signup').addEventListener('click', async () => {
+          // OAuth providers
+          document.getElementById('google-signup').addEventListener('click', () => {
             window.location.href = '/api/auth/sign-in/social?provider=google';
           });
-          document.getElementById('github-signup').addEventListener('click', async () => {
+          document.getElementById('github-signup').addEventListener('click', () => {
             window.location.href = '/api/auth/sign-in/social?provider=github';
+          });
+
+          // Email/password sign-up with end-to-end encryption
+          document.getElementById('signup-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errorEl = document.getElementById('signup-error');
+            errorEl.style.display = 'none';
+
+            const name = document.getElementById('name').value.trim();
+            const email = document.getElementById('email').value.trim();
+            const password = document.getElementById('password').value;
+
+            try {
+              // Fetch the server's public key for password encryption
+              const keyRes = await fetch('/api/auth/public-key');
+              const keyData = await keyRes.json();
+
+              let body;
+              if (keyData.publicKey) {
+                // Import the RSA-OAEP public key
+                const publicKey = await crypto.subtle.importKey(
+                  'jwk',
+                  keyData.publicKey,
+                  { name: 'RSA-OAEP', hash: 'SHA-256' },
+                  false,
+                  ['encrypt']
+                );
+
+                // Encrypt the password
+                const encoded = new TextEncoder().encode(password);
+                const encrypted = await crypto.subtle.encrypt(
+                  { name: 'RSA-OAEP' },
+                  publicKey,
+                  encoded
+                );
+
+                // Convert to base64
+                const encryptedBase64 = btoa(
+                  String.fromCharCode(...new Uint8Array(encrypted))
+                );
+
+                body = { name, email, password: encryptedBase64, encrypted: true };
+              } else {
+                // Fallback: no encryption configured (dev mode)
+                body = { name, email, password };
+              }
+
+              const res = await fetch('/api/auth/sign-up/email', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+              });
+
+              if (res.ok) {
+                window.location.href = '/';
+              } else {
+                const data = await res.json().catch(() => ({}));
+                errorEl.textContent = data.message || 'Sign up failed. Please try again.';
+                errorEl.style.display = 'block';
+              }
+            } catch (err) {
+              errorEl.textContent = 'An unexpected error occurred. Please try again.';
+              errorEl.style.display = 'block';
+              console.error('Signup error:', err);
+            }
           });
         `,
         }}

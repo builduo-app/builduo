@@ -114,12 +114,55 @@ if (appConfig.features.auth) {
   // Lazy-import pages so they're tree-shaken when auth is disabled
   const { LoginPage } = await import("./pages/login.js");
   const { SignupPage } = await import("./pages/signup.js");
+  const { decryptPassword } = await import("./lib/crypto.js");
 
   app.get("/login", (c) => c.render(<LoginPage />));
   app.get("/signup", (c) => c.render(<SignupPage />));
 
-  app.on(["GET", "POST"], "/api/auth/*", (c) => {
+  // Expose the public key so the client can encrypt passwords
+  app.get("/api/auth/public-key", (c) => {
+    const publicKey = (c.env as any).PASSWORD_PUBLIC_KEY;
+    if (!publicKey) {
+      return c.json({ error: "Password encryption not configured" }, 500);
+    }
+    return c.json({ publicKey: JSON.parse(publicKey) });
+  });
+
+  // Intercept email/password requests to decrypt the password before
+  // forwarding to better-auth
+  app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const auth = createAuth(c.env);
+    const privateKeyRaw = (c.env as any).PASSWORD_PRIVATE_KEY;
+
+    // If this is a sign-up or sign-in email request with an encrypted password, decrypt it
+    const url = new URL(c.req.url);
+    const isEmailAuth =
+      url.pathname === "/api/auth/sign-up/email" ||
+      url.pathname === "/api/auth/sign-in/email";
+
+    if (isEmailAuth && c.req.method === "POST" && privateKeyRaw) {
+      try {
+        const body = await c.req.json();
+        if (body.password && body.encrypted) {
+          const privateKey = JSON.parse(privateKeyRaw);
+          const decryptedPassword = await decryptPassword(body.password, privateKey);
+          // Rebuild the request with the decrypted password
+          const { encrypted, ...rest } = body;
+          const newBody = { ...rest, password: decryptedPassword };
+          const newRequest = new Request(c.req.raw.url, {
+            method: c.req.raw.method,
+            headers: c.req.raw.headers,
+            body: JSON.stringify(newBody),
+          });
+          return auth.handler(newRequest);
+        }
+      } catch (e) {
+        // If decryption fails, fall through to normal handling
+        // (supports non-encrypted clients as fallback)
+        console.error("Password decryption failed:", e);
+      }
+    }
+
     return auth.handler(c.req.raw);
   });
 }

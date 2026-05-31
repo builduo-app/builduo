@@ -21,6 +21,11 @@ JWKS_URL=https://your-main-app.com/.well-known/jwks.json
 JWKS_ISSUER=https://your-main-app.com
 JWKS_AUDIENCE=your-project-id
 
+# End-to-end password encryption (RSA-OAEP)
+# Generate with: npx tsx scripts/generate-password-keys.ts
+PASSWORD_PUBLIC_KEY=
+PASSWORD_PRIVATE_KEY=
+
 # SMTP
 SMTP_USERNAME=
 SMTP_PASSWORD=

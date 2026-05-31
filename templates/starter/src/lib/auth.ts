@@ -27,6 +27,9 @@ export function createAuth(env: CloudflareBindings) {
         clientSecret: env.GITHUB_CLIENT_SECRET,
       },
     },
+    emailAndPassword: {
+      enabled: true,
+    },
     plugins: [bearer()],
     session: {
       cookieCache: {
