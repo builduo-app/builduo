@@ -45,6 +45,12 @@ export class ApiRouter {
       this.registerService(app, service, createContext);
     }
 
+    // Auto-register OpenAPI spec endpoint
+    app.doc("/doc", {
+      openapi: "3.1.0",
+      info: { title: "API", version: "1.0.0" },
+    });
+
     return app;
   }
 

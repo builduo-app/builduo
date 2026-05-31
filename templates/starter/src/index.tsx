@@ -118,7 +118,7 @@ if (appConfig.features.auth) {
   app.get("/login", (c) => c.render(<LoginPage />));
   app.get("/signup", (c) => c.render(<SignupPage />));
 
-  app.on(["GET", "POST"], "/api/auth/**", (c) => {
+  app.on(["GET", "POST"], "/api/auth/*", (c) => {
     const auth = createAuth(c.env);
     return auth.handler(c.req.raw);
   });
