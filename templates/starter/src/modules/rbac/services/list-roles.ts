@@ -1,28 +1,24 @@
 import { z } from "zod";
-import type { ServiceDefinition } from "@buildee/framework";
+import { defineService } from "@buildee/framework";
 import { roles } from "../schemas/db.js";
-
-const inputSchema = z.object({});
-
-const outputSchema = z.object({
-  roles: z.array(
-    z.object({
-      id: z.string().uuid(),
-      name: z.string(),
-      description: z.string().nullable(),
-      createdAt: z.string().datetime(),
-      updatedAt: z.string().datetime(),
-    }),
-  ),
-});
 
 /**
  * List all roles — GET /api/rbac/roles
  * Returns all role records with 200.
  */
-export const listRoles: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const listRoles = defineService({
+  inputSchema: z.object({}),
+  outputSchema: z.object({
+    roles: z.array(
+      z.object({
+        id: z.string().uuid(),
+        name: z.string(),
+        description: z.string().nullable(),
+        createdAt: z.string().datetime(),
+        updatedAt: z.string().datetime(),
+      }),
+    ),
+  }),
   exposure: {
     api: {
       path: "/api/rbac/roles",
@@ -46,4 +42,4 @@ export const listRoles: ServiceDefinition<typeof inputSchema, typeof outputSchem
       })),
     };
   },
-};
+});

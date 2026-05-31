@@ -1,28 +1,23 @@
 import { z } from "zod";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition, ServiceContext } from "@buildee/framework";
+import { ServiceError, defineService } from "@buildee/framework";
 import { roles } from "../schemas/db.js";
-
-const inputSchema = z.object({
-  name: z.string().min(1).max(100),
-  description: z.string().optional(),
-});
-
-const outputSchema = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  description: z.string().nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-});
 
 /**
  * Create a new role — POST /api/rbac/roles
  * Inserts a role record and returns 201, or 409 if the name is taken.
  */
-export const createRole: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const createRole = defineService({
+  inputSchema: z.object({
+    name: z.string().min(1).max(100),
+    description: z.string().optional(),
+  }),
+  outputSchema: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    description: z.string().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  }),
   exposure: {
     api: {
       path: "/api/rbac/roles",
@@ -58,4 +53,4 @@ export const createRole: ServiceDefinition<typeof inputSchema, typeof outputSche
       throw err;
     }
   },
-};
+});

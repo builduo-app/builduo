@@ -51,7 +51,7 @@ export const handleWebhook = defineService({
     },
   },
   handler: async (ctx, input) => {
-    const env = ctx.env as Record<string, string> & CloudflareBindings;
+    const env = ctx.env as unknown as Record<string, unknown> & CloudflareBindings;
     const secret = env.TELEGRAM_WEBHOOK_SECRET;
     const headerValue = ctx.request?.headers.get(
       "X-Telegram-Bot-Api-Secret-Token",

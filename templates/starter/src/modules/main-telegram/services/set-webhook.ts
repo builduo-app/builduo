@@ -32,8 +32,8 @@ export const setWebhook = defineService({
     },
   },
   handler: async (ctx, input) => {
-    const api = createApi(ctx.env as Record<string, string>);
-    const secret = (ctx.env as Record<string, string>).TELEGRAM_WEBHOOK_SECRET;
+    const api = createApi(ctx.env as unknown as Record<string, unknown>);
+    const secret = (ctx.env as unknown as Record<string, unknown>).TELEGRAM_WEBHOOK_SECRET as string;
 
     await api.setWebhook(input.url, {
       secret_token: secret,

@@ -1,26 +1,22 @@
 import { z } from "zod";
-import type { ServiceDefinition } from "@buildee/framework";
+import { defineService } from "@buildee/framework";
 import { permissions } from "../schemas/db.js";
-
-const inputSchema = z.object({});
-
-const outputSchema = z.object({
-  permissions: z.array(
-    z.object({
-      id: z.string().uuid(),
-      action: z.string(),
-      description: z.string().nullable(),
-    }),
-  ),
-});
 
 /**
  * List all permissions — GET /api/rbac/permissions
  * Returns all permission records with 200.
  */
-export const listPermissions: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const listPermissions = defineService({
+  inputSchema: z.object({}),
+  outputSchema: z.object({
+    permissions: z.array(
+      z.object({
+        id: z.string().uuid(),
+        action: z.string(),
+        description: z.string().nullable(),
+      }),
+    ),
+  }),
   exposure: {
     api: {
       path: "/api/rbac/permissions",
@@ -42,4 +38,4 @@ export const listPermissions: ServiceDefinition<typeof inputSchema, typeof outpu
       })),
     };
   },
-};
+});

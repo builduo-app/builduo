@@ -1,25 +1,20 @@
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition } from "@buildee/framework";
-
-const inputSchema = z.object({
-  table: z.string().min(1).max(128),
-  where: z.record(z.unknown()),
-});
-
-const outputSchema = z.object({
-  count: z.number(),
-});
+import { ServiceError, defineService } from "@buildee/framework";
 
 /**
  * Delete rows from any table — POST /api/external/db/delete
  * Uses equality filters in `where`. WHERE clause is required
  * to prevent accidental full-table deletes.
  */
-export const deleteRow: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const deleteRow = defineService({
+  inputSchema: z.object({
+    table: z.string().min(1).max(128),
+    where: z.record(z.string(), z.unknown()),
+  }),
+  outputSchema: z.object({
+    count: z.number(),
+  }),
   exposure: {
     api: {
       path: "/api/external/db/delete",
@@ -56,7 +51,7 @@ export const deleteRow: ServiceDefinition<typeof inputSchema, typeof outputSchem
       throw err;
     }
   },
-};
+});
 
 // ── Helpers ─────────────────────────────────────────────────────────
 

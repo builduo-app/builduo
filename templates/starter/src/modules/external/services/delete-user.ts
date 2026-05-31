@@ -1,20 +1,15 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition } from "@buildee/framework";
+import { ServiceError, defineService } from "@buildee/framework";
 import { users } from "../../rbac/schemas/db.js";
 
-const inputSchema = z.object({
-  id: z.string().uuid(),
-});
-
-const outputSchema = z.object({
-  success: z.boolean(),
-});
-
-export const deleteUser: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const deleteUser = defineService({
+  inputSchema: z.object({
+    id: z.string().uuid(),
+  }),
+  outputSchema: z.object({
+    success: z.boolean(),
+  }),
   exposure: {
     api: {
       path: "/api/external/users/{id}",
@@ -36,4 +31,4 @@ export const deleteUser: ServiceDefinition<typeof inputSchema, typeof outputSche
 
     return { success: true };
   },
-};
+});

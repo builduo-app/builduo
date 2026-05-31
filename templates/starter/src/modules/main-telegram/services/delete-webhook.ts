@@ -30,7 +30,7 @@ export const deleteWebhook = defineService({
     },
   },
   handler: async (ctx, input) => {
-    const api = createApi(ctx.env as Record<string, string>);
+    const api = createApi(ctx.env as unknown as Record<string, unknown>);
 
     await api.deleteWebhook({
       drop_pending_updates: input.drop_pending_updates,

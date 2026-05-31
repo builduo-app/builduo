@@ -1,21 +1,16 @@
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition } from "@buildee/framework";
+import { ServiceError, defineService } from "@buildee/framework";
 import { userRoles } from "../../rbac/schemas/db.js";
 
-const inputSchema = z.object({
-  user_id: z.string().uuid(),
-  role_id: z.string().uuid(),
-});
-
-const outputSchema = z.object({
-  success: z.boolean(),
-});
-
-export const unassignRole: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const unassignRole = defineService({
+  inputSchema: z.object({
+    user_id: z.string().uuid(),
+    role_id: z.string().uuid(),
+  }),
+  outputSchema: z.object({
+    success: z.boolean(),
+  }),
   exposure: {
     api: {
       path: "/api/external/users/roles",
@@ -40,4 +35,4 @@ export const unassignRole: ServiceDefinition<typeof inputSchema, typeof outputSc
 
     return { success: true };
   },
-};
+});

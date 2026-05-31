@@ -30,7 +30,7 @@ export const getWebhookInfo = defineService({
     },
   },
   handler: async (ctx, _input) => {
-    const api = createApi(ctx.env as Record<string, string>);
+    const api = createApi(ctx.env as unknown as Record<string, unknown>);
     const info = await api.getWebhookInfo();
 
     return {

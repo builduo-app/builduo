@@ -1,26 +1,21 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition } from "@buildee/framework";
+import { ServiceError, defineService } from "@buildee/framework";
 import { users } from "../../rbac/schemas/db.js";
 
-const inputSchema = z.object({
-  id: z.string().uuid(),
-  email: z.string().email().max(255).optional(),
-  name: z.string().max(255).optional(),
-});
-
-const outputSchema = z.object({
-  id: z.string().uuid(),
-  email: z.string(),
-  name: z.string().nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-});
-
-export const updateUser: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const updateUser = defineService({
+  inputSchema: z.object({
+    id: z.string().uuid(),
+    email: z.string().email().max(255).optional(),
+    name: z.string().max(255).optional(),
+  }),
+  outputSchema: z.object({
+    id: z.string().uuid(),
+    email: z.string(),
+    name: z.string().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  }),
   exposure: {
     api: {
       path: "/api/external/users/{id}",
@@ -63,4 +58,4 @@ export const updateUser: ServiceDefinition<typeof inputSchema, typeof outputSche
       throw err;
     }
   },
-};
+});

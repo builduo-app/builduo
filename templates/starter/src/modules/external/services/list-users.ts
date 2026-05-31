@@ -1,22 +1,18 @@
 import { z } from "zod";
-import type { ServiceDefinition } from "@buildee/framework";
+import { defineService } from "@buildee/framework";
 import { users } from "../../rbac/schemas/db.js";
 
-const inputSchema = z.object({});
-
-const outputSchema = z.object({
-  users: z.array(z.object({
-    id: z.string().uuid(),
-    email: z.string(),
-    name: z.string().nullable(),
-    createdAt: z.string().datetime(),
-    updatedAt: z.string().datetime(),
-  })),
-});
-
-export const listUsers: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const listUsers = defineService({
+  inputSchema: z.object({}),
+  outputSchema: z.object({
+    users: z.array(z.object({
+      id: z.string().uuid(),
+      email: z.string(),
+      name: z.string().nullable(),
+      createdAt: z.string().datetime(),
+      updatedAt: z.string().datetime(),
+    })),
+  }),
   exposure: {
     api: {
       path: "/api/external/users",
@@ -38,4 +34,4 @@ export const listUsers: ServiceDefinition<typeof inputSchema, typeof outputSchem
       })),
     };
   },
-};
+});

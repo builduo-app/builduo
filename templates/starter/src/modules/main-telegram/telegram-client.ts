@@ -7,9 +7,9 @@ import { ServiceError } from "@buildee/framework";
  * @returns A grammY Api instance
  * @throws ServiceError if the token is missing
  */
-export function createApi(env: Record<string, string>): Api {
+export function createApi(env: Record<string, unknown>): Api {
   const token = env.TELEGRAM_BOT_TOKEN;
-  if (!token) {
+  if (!token || typeof token !== "string") {
     throw new ServiceError(
       "CONFIG_ERROR",
       "TELEGRAM_BOT_TOKEN is not configured",
@@ -25,9 +25,9 @@ export function createApi(env: Record<string, string>): Api {
  * @returns A grammY Bot instance
  * @throws ServiceError if the token is missing
  */
-export function createBot(env: Record<string, string>): Bot {
+export function createBot(env: Record<string, unknown>): Bot {
   const token = env.TELEGRAM_BOT_TOKEN;
-  if (!token) {
+  if (!token || typeof token !== "string") {
     throw new ServiceError(
       "CONFIG_ERROR",
       "TELEGRAM_BOT_TOKEN is not configured",

@@ -1,30 +1,25 @@
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition } from "@buildee/framework";
-
-const inputSchema = z.object({
-  table: z.string().min(1).max(128),
-  where: z.record(z.unknown()).optional(),
-  limit: z.number().int().min(1).max(1000).optional(),
-  offset: z.number().int().min(0).optional(),
-  order_by: z.string().max(128).optional(),
-  order_dir: z.enum(["asc", "desc"]).optional(),
-});
-
-const outputSchema = z.object({
-  rows: z.array(z.record(z.unknown())),
-  count: z.number(),
-});
+import { ServiceError, defineService } from "@buildee/framework";
 
 /**
  * Query rows from any table — POST /api/external/db/query
  * Builds a parameterized SQL query from the input. Only allows simple
  * equality filters via `where` to prevent injection.
  */
-export const queryRows: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const queryRows = defineService({
+  inputSchema: z.object({
+    table: z.string().min(1).max(128),
+    where: z.record(z.string(), z.unknown()).optional(),
+    limit: z.number().int().min(1).max(1000).optional(),
+    offset: z.number().int().min(0).optional(),
+    order_by: z.string().max(128).optional(),
+    order_dir: z.enum(["asc", "desc"]).optional(),
+  }),
+  outputSchema: z.object({
+    rows: z.array(z.record(z.string(), z.unknown())),
+    count: z.number(),
+  }),
   exposure: {
     api: {
       path: "/api/external/db/query",
@@ -80,7 +75,7 @@ export const queryRows: ServiceDefinition<typeof inputSchema, typeof outputSchem
       throw err;
     }
   },
-};
+});
 
 // ── Validation helpers ──────────────────────────────────────────────
 

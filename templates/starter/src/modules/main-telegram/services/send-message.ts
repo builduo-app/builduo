@@ -33,7 +33,7 @@ export const sendMessage = defineService({
     },
   },
   handler: async (ctx, input) => {
-    const api = createApi(ctx.env as Record<string, string>);
+    const api = createApi(ctx.env as unknown as Record<string, unknown>);
 
     const result = await api.sendMessage(input.chat_id, input.text, {
       parse_mode: input.parse_mode,

@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition, ServiceContext } from "@buildee/framework";
+import { ServiceError, defineService } from "@buildee/framework";
 import { permissions } from "../schemas/db.js";
 
 /** Matches a valid `module:action` permission string (lowercase alphanumeric + hyphens) */
@@ -13,25 +12,21 @@ function isValidPermissionFormat(action: string): boolean {
   return PERMISSION_PATTERN.test(action) || WILDCARD_PERMISSION_PATTERN.test(action);
 }
 
-const inputSchema = z.object({
-  action: z.string().min(1),
-  description: z.string().optional(),
-});
-
-const outputSchema = z.object({
-  id: z.string().uuid(),
-  action: z.string(),
-  description: z.string().nullable(),
-});
-
 /**
  * Create a new permission — POST /api/rbac/permissions
  * Validates action format, inserts a permission record, returns 201.
  * Returns 400 for invalid format, 409 for duplicate action.
  */
-export const createPermission: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const createPermission = defineService({
+  inputSchema: z.object({
+    action: z.string().min(1),
+    description: z.string().optional(),
+  }),
+  outputSchema: z.object({
+    id: z.string().uuid(),
+    action: z.string(),
+    description: z.string().nullable(),
+  }),
   exposure: {
     api: {
       path: "/api/rbac/permissions",
@@ -72,4 +67,4 @@ export const createPermission: ServiceDefinition<typeof inputSchema, typeof outp
       throw err;
     }
   },
-};
+});

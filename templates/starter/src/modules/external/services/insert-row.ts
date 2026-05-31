@@ -1,24 +1,19 @@
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition } from "@buildee/framework";
-
-const inputSchema = z.object({
-  table: z.string().min(1).max(128),
-  data: z.record(z.unknown()),
-});
-
-const outputSchema = z.object({
-  row: z.record(z.unknown()),
-});
+import { ServiceError, defineService } from "@buildee/framework";
 
 /**
  * Insert a row into any table — POST /api/external/db/insert
  * Returns the inserted row via RETURNING *.
  */
-export const insertRow: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const insertRow = defineService({
+  inputSchema: z.object({
+    table: z.string().min(1).max(128),
+    data: z.record(z.string(), z.unknown()),
+  }),
+  outputSchema: z.object({
+    row: z.record(z.string(), z.unknown()),
+  }),
   exposure: {
     api: {
       path: "/api/external/db/insert",
@@ -61,7 +56,7 @@ export const insertRow: ServiceDefinition<typeof inputSchema, typeof outputSchem
       throw err;
     }
   },
-};
+});
 
 // ── Helpers ─────────────────────────────────────────────────────────
 

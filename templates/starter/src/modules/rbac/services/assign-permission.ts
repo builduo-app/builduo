@@ -1,28 +1,23 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { ServiceError } from "@buildee/framework";
-import type { ServiceDefinition } from "@buildee/framework";
+import { ServiceError, defineService } from "@buildee/framework";
 import { roles, permissions, rolePermissions } from "../schemas/db.js";
-
-const inputSchema = z.object({
-  role_id: z.string().uuid(),
-  permission_id: z.string().uuid(),
-});
-
-const outputSchema = z.object({
-  role_id: z.string().uuid(),
-  permission_id: z.string().uuid(),
-  assigned_at: z.string().datetime(),
-});
 
 /**
  * Assign a permission to a role — POST /api/rbac/roles/permissions
  * Validates that both role and permission exist, inserts the assignment, returns 201.
  * Returns 404 if role or permission not found, 409 if already assigned.
  */
-export const assignPermission: ServiceDefinition<typeof inputSchema, typeof outputSchema> = {
-  inputSchema,
-  outputSchema,
+export const assignPermission = defineService({
+  inputSchema: z.object({
+    role_id: z.string().uuid(),
+    permission_id: z.string().uuid(),
+  }),
+  outputSchema: z.object({
+    role_id: z.string().uuid(),
+    permission_id: z.string().uuid(),
+    assigned_at: z.string().datetime(),
+  }),
   exposure: {
     api: {
       path: "/api/rbac/roles/permissions",
@@ -75,4 +70,4 @@ export const assignPermission: ServiceDefinition<typeof inputSchema, typeof outp
       throw err;
     }
   },
-};
+});
