@@ -1,13 +1,11 @@
 import { pgTable, uuid, varchar, text, timestamp, primaryKey } from "drizzle-orm/pg-core";
+import { user } from "../../../db/auth-schema.js";
 
-/** Users table — stores user records for RBAC */
-export const users = pgTable("users", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  email: varchar("email", { length: 255 }).unique().notNull(),
-  name: varchar("name", { length: 255 }),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
+/**
+ * Re-export the better-auth user table so RBAC references the same table.
+ * No separate "users" definition needed — better-auth owns the schema.
+ */
+export { user as users } from "../../../db/auth-schema.js";
 
 /** Roles table — stores role definitions */
 export const roles = pgTable("roles", {
@@ -27,7 +25,7 @@ export const permissions = pgTable("permissions", {
 
 /** User-Roles join table — many-to-many between users and roles */
 export const userRoles = pgTable("user_roles", {
-  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   roleId: uuid("role_id").notNull().references(() => roles.id, { onDelete: "cascade" }),
   assignedAt: timestamp("assigned_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
