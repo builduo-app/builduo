@@ -49,7 +49,7 @@ describe("ModuleRegistry", () => {
       const svc = makeService({ api: { path: "/api/items", method: "GET" } });
       registry.register(makeModule({ name: "items", services: [svc] }));
 
-      expect(registry.getServices().get("items.api-items")).toBe(svc);
+      expect(registry.getServices().get("items.get-api-items")).toBe(svc);
     });
 
     it("indexes services by qualified ID using queue.name", () => {

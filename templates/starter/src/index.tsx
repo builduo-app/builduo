@@ -20,12 +20,10 @@ import type { DrizzleClient } from "@buildee/framework";
 
 // ── Permission Resolver ─────────────────────────────────────────────
 
-let cachedDb: DrizzleClient | null = null;
-
 const permissionResolver = {
-  async resolvePermissions(userId: string) {
-    if (!cachedDb) return [];
-    const resolver = new DrizzlePermissionResolver(cachedDb);
+  async resolvePermissions(userId: string, db?: DrizzleClient) {
+    if (!db) return [];
+    const resolver = new DrizzlePermissionResolver(db);
     return resolver.resolvePermissions(userId);
   },
 };

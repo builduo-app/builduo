@@ -197,7 +197,14 @@ export class AppBuilder {
     });
 
     const rbacMiddleware = permissionResolver
-      ? new RbacMiddleware(permissionResolver)
+      ? new RbacMiddleware({
+          async resolvePermissions(userId: string) {
+            // Wrap the user-provided resolver so it always has access to the
+            // current per-request DB client via the closure.
+            if (!cachedDb) return [];
+            return permissionResolver.resolvePermissions(userId, cachedDb);
+          },
+        })
       : undefined;
 
     // ── Context Factories ─────────────────────────────────────────
@@ -328,7 +335,9 @@ export class AppBuilder {
         }
         envValidated = true;
       }
-      if (!cachedDb && (c.env as any).DATABASE_URL) {
+      // Create a fresh DB client per-request to avoid
+      // "Cannot perform I/O on behalf of a different request" errors.
+      if ((c.env as any).DATABASE_URL) {
         cachedDb = createDrizzleClient(c.env as any);
       }
       if (createAuth) {

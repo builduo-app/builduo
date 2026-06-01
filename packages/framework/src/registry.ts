@@ -116,8 +116,9 @@ function deriveServiceName(service: ServiceDefinition): string {
     return service.exposure.mcp.name;
   }
   if (service.exposure.api) {
-    // Turn "/api/tasks" into "api-tasks"
-    return service.exposure.api.path.replace(/^\//, "").replace(/\//g, "-");
+    // Turn "POST /api/tasks" into "post-api-tasks"
+    const method = service.exposure.api.method.toLowerCase();
+    return `${method}-${service.exposure.api.path.replace(/^\//, "").replace(/\//g, "-")}`;
   }
   if (service.exposure.queue) {
     return service.exposure.queue.name;

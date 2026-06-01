@@ -39,9 +39,12 @@ export function hasPermission(granted: string[], required: string): boolean {
  * Pluggable interface for resolving a user's granted permissions.
  * Applications provide implementations backed by a database, config, or
  * external service.
+ *
+ * The optional `db` parameter is provided by the framework's AppBuilder
+ * with the current per-request database client.
  */
 export interface PermissionResolver {
-  resolvePermissions(userId: string): Promise<string[]>;
+  resolvePermissions(userId: string, db?: any): Promise<string[]>;
 }
 
 // ── Static (In-Memory) Resolver ─────────────────────────────────────
