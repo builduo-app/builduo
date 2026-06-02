@@ -12,6 +12,7 @@
     "repo:list": "npx tsx scripts/install-module.ts --list",
     "repo:install": "npx tsx scripts/install-module.ts",
     "export": "npx tsx scripts/export-project.ts --pretty",
+    "db:seed:permissions": "npx tsx scripts/seed-permissions.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
