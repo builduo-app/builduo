@@ -104,11 +104,15 @@ function describeZodField(field: unknown): Record<string, unknown> {
   const def = f._def as Record<string, unknown> | undefined;
   const defType = def?.type as string | undefined;
 
-  if (defType === "optional") {
+  if (defType === "optional" || defType === "default") {
     return describeZodField(def?.innerType);
   }
 
   const typeName = def?.typeName as string | undefined;
+
+  if (typeName === "ZodOptional" || typeName === "ZodDefault") {
+    return describeZodField(def?.innerType);
+  }
 
   switch (defType ?? typeName) {
     case "string":
@@ -132,7 +136,12 @@ function isOptionalField(field: unknown): boolean {
   const f = field as Record<string, unknown>;
   if (!f || typeof f !== "object") return false;
   const def = f._def as Record<string, unknown> | undefined;
-  return def?.type === "optional" || def?.typeName === "ZodOptional";
+  return (
+    def?.type === "optional" ||
+    def?.typeName === "ZodOptional" ||
+    def?.type === "default" ||
+    def?.typeName === "ZodDefault"
+  );
 }
 
 // ── Helper: Parse tool call arguments ───────────────────────────────
@@ -188,6 +197,7 @@ export async function executeToolCall(
       result,
     };
   } catch (err) {
+    console.error(`[Tool Error] ${toolCall.name}:`, err);
     const message =
       err instanceof Error ? err.message : "An unexpected error occurred";
     return {

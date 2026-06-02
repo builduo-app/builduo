@@ -68,7 +68,7 @@ const config: AppConfig = {
       "Use them when appropriate to fulfill user requests.",
       "Be concise and helpful in your responses.",
     ].join("\n"),
-    model: "@cf/meta/llama-3.1-70b-instruct",
+    model: "@cf/moonshotai/kimi-k2.6",
     maxToolRounds: 10,
   },
 

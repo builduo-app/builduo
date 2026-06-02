@@ -22,12 +22,7 @@ export const deleteWebhook = defineService({
       tags: ["telegram"],
       auth: true,
       permission: "telegram:admin",
-    },
-    mcp: {
-      name: "delete_telegram_webhook",
-      description:
-        "Remove the webhook registration with an option to drop pending updates",
-    },
+    }
   },
   handler: async (ctx, input) => {
     const api = createApi(ctx.env as unknown as Record<string, unknown>);

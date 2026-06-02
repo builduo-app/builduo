@@ -22,12 +22,7 @@ export const getWebhookInfo = defineService({
       tags: ["telegram"],
       auth: true,
       permission: "telegram:read",
-    },
-    mcp: {
-      name: "get_telegram_webhook_info",
-      description:
-        "Retrieve the current webhook URL, pending update count, and last error details",
-    },
+    }
   },
   handler: async (ctx, _input) => {
     const api = createApi(ctx.env as unknown as Record<string, unknown>);

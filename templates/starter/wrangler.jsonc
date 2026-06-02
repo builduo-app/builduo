@@ -44,6 +44,12 @@
   "ai": {
     "binding": "AI",
   },
+  "services": [
+    {
+      "binding": "WORKER",
+      "service": "buildee"
+    }
+  ],
   "migrations": [
     {
       "tag": "v1",

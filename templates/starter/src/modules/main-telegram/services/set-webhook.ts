@@ -24,12 +24,7 @@ export const setWebhook = defineService({
       tags: ["telegram"],
       auth: true,
       permission: "telegram:admin",
-    },
-    mcp: {
-      name: "set_telegram_webhook",
-      description:
-        "Register or update the webhook URL for the Telegram bot with optional allowed update types",
-    },
+    }
   },
   handler: async (ctx, input) => {
     const api = createApi(ctx.env as unknown as Record<string, unknown>);

@@ -25,12 +25,7 @@ export const sendMessage = defineService({
       tags: ["telegram"],
       auth: true,
       permission: "telegram:write",
-    },
-    mcp: {
-      name: "send_telegram_message",
-      description:
-        "Send a text message to a Telegram chat with optional parse mode and reply",
-    },
+    }
   },
   handler: async (ctx, input) => {
     const api = createApi(ctx.env as unknown as Record<string, unknown>);

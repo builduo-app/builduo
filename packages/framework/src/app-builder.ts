@@ -402,7 +402,53 @@ export class AppBuilder {
     if (features.chat && orchestrator) {
       let orchestratorConfigured = false;
 
-      app.all("/chat", async (c) => {
+      // Internal endpoint for DO → Worker tool execution callback
+      app.post("/__tool_execute", async (c) => {
+        const body = await c.req.json() as {
+          toolCallId: string;
+          name: string;
+          arguments: Record<string, unknown>;
+          userId?: string;
+        };
+
+        console.log(`[__tool_execute] Tool: ${body.name}, Args:`, JSON.stringify(body.arguments), `User: ${body.userId ?? "none"}`);
+
+        const env = c.env as CloudflareBindings;
+        const execCtx = c.executionCtx as ExecutionContext;
+
+        // Build a service context with the user from the tool call
+        const user: AuthUser | undefined = body.userId ? { id: body.userId } as AuthUser : undefined;
+        const db = (env as any).DATABASE_URL ? createDrizzleClient(env as any) : null;
+        const serviceCtx = createServiceContext(env, execCtx, { db, user });
+
+        const mcpServices = registry.getMcpServices();
+        console.log(`[__tool_execute] Available tools: ${mcpServices.map(s => s.exposure.mcp?.name).join(", ")}`);
+
+        const service = mcpServices.find((s) => s.exposure.mcp?.name === body.name);
+
+        if (!service) {
+          console.error(`[__tool_execute] Tool not found: ${body.name}`);
+          return c.json({ error: `Unknown tool: ${body.name}` }, 404);
+        }
+
+        try {
+          const parseResult = await service.inputSchema.safeParseAsync(body.arguments);
+          if (!parseResult.success) {
+            console.error(`[__tool_execute] Validation failed for ${body.name}:`, parseResult.error.message);
+            return c.json({ error: `Validation error: ${parseResult.error.message}` }, 400);
+          }
+
+          const result = await service.handler(serviceCtx, parseResult.data);
+          console.log(`[__tool_execute] Success for ${body.name}:`, JSON.stringify(result));
+          return c.json({ result });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Tool execution failed";
+          console.error(`[__tool_execute] Error in ${body.name}:`, err);
+          return c.json({ error: message }, 500);
+        }
+      });
+
+      app.all("/chat", authMiddleware.middleware(), async (c) => {
         const env = c.env as CloudflareBindings;
         const id = env.ORCHESTRATOR.idFromName("default");
         const stub = env.ORCHESTRATOR.get(id);

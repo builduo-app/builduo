@@ -161,7 +161,7 @@ async function chatWithOrchestrator(
     new Request("https://orchestrator/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: userMessage }),
+      body: JSON.stringify({ content: userMessage, userId: String(chatId) }),
     }),
   );
 

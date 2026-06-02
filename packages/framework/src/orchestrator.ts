@@ -30,24 +30,62 @@ export type {
   OrchestratorConfig,
 } from "./orchestrator-helpers.js";
 
-/** Shape of a tool call returned by Workers AI */
-interface AIToolCallResponse {
-  id?: string;
-  function: {
-    name: string;
-    arguments: string | Record<string, unknown>;
-  };
+/**
+ * Workers AI returns different response shapes depending on the model:
+ *
+ * - Hermes-style models: { response: string, tool_calls: [{ name, arguments }] }
+ * - OpenAI-compatible models (kimi, etc): { choices: [{ message: { content, tool_calls } }] }
+ * - Simple string response
+ *
+ * This interface covers the OpenAI chat completion format.
+ */
+interface OpenAIChatCompletion {
+  choices?: Array<{
+    message: {
+      content?: string | null;
+      role?: string;
+      tool_calls?: Array<{
+        id?: string;
+        type?: string;
+        function: {
+          name: string;
+          arguments: string;
+        };
+      }> | null;
+    };
+  }>;
+}
+
+/** Hermes-style Workers AI response */
+interface HermesAIResponse {
+  response?: string;
+  tool_calls?: Array<{
+    id?: string;
+    name?: string;
+    arguments?: string | Record<string, unknown>;
+    function?: {
+      name: string;
+      arguments: string | Record<string, unknown>;
+    };
+  }>;
 }
 
 /** Workers AI chat message format */
 interface AIChatMessage {
   role: "user" | "assistant" | "tool" | "system";
-  content: string;
+  content: string | null;
   tool_call_id?: string;
-  tool_calls?: AIToolCallResponse[];
+  tool_calls?: Array<{
+    id: string;
+    type: "function";
+    function: {
+      name: string;
+      arguments: string;
+    };
+  }>;
 }
 
-const DEFAULT_MODEL = "@cf/meta/llama-3.1-70b-instruct";
+const DEFAULT_MODEL = "@hf/nousresearch/hermes-2-pro-mistral-7b";
 const DEFAULT_SYSTEM_PROMPT =
   "You are a helpful AI assistant. You have access to tools that can help you accomplish tasks. Use them when appropriate to fulfill user requests.";
 const DEFAULT_MAX_TOOL_ROUNDS = 10;
@@ -128,15 +166,39 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
 
   /**
    * Handle a synchronous HTTP chat request.
-   * Accepts { content: string } and returns { content: string } with the
-   * AI response after processing any tool calls.
+   * Accepts { content: string, userId?: string } and returns { content: string }
+   * with the AI response after processing any tool calls.
    */
   private async handleHttpChat(request: Request): Promise<Response> {
     await this.ensureInitialized();
 
+    // Check for user ID from header (set by worker auth middleware) or body
+    const headerUserId = request.headers.get("X-User-Id");
+    if (headerUserId) {
+      this.authenticatedUser = { id: headerUserId } as AuthUser;
+    }
+
+    // Authenticate user from request headers if auth is configured
+    if (this.config.auth && !this.authenticatedUser) {
+      const session = await (this.config.auth as BetterAuthAPI).getSession({
+        headers: request.headers,
+      });
+      if (session?.user) {
+        this.authenticatedUser = session.user;
+      }
+    }
+
     try {
-      const body = (await request.json()) as { content?: string };
+      const body = (await request.json()) as { content?: string; userId?: string };
       const content = body?.content;
+
+      // Accept userId from body (e.g. Telegram webhook handler)
+      if (body?.userId) {
+        this.authenticatedUser = { id: body.userId } as AuthUser;
+        console.log(`[DO handleHttpChat] Set user from body: ${body.userId}`);
+      }
+
+      console.log(`[DO handleHttpChat] authenticatedUser:`, this.authenticatedUser?.id ?? "NONE");
 
       if (!content || typeof content !== "string") {
         return Response.json(
@@ -145,67 +207,14 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
         );
       }
 
-      const model = this.config.model ?? DEFAULT_MODEL;
-      const maxRounds = this.config.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
+      const responseContent = await this.runConversationLoop(content);
 
-      this.conversationHistory.push({
-        role: "user",
-        content,
-        timestamp: new Date().toISOString(),
-      });
-
-      let rounds = 0;
-
-      while (rounds < maxRounds) {
-        rounds++;
-
-        const systemMessage: AIChatMessage = {
-          role: "system",
-          content: this.config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
-        };
-        const aiMessages = [systemMessage, ...conversationToAIMessages(this.conversationHistory)];
-        const aiResponse = await this.callWorkersAI(model, aiMessages);
-
-        if (aiResponse.toolCalls && aiResponse.toolCalls.length > 0) {
-          this.conversationHistory.push({
-            role: "assistant",
-            content: aiResponse.content || "",
-            toolCalls: aiResponse.toolCalls,
-            timestamp: new Date().toISOString(),
-          });
-
-          const toolResults = await this.executeToolCalls(aiResponse.toolCalls);
-
-          this.conversationHistory.push({
-            role: "tool",
-            content: "",
-            toolResults,
-            timestamp: new Date().toISOString(),
-          });
-
-          continue;
-        }
-
-        // Final text response
-        this.conversationHistory.push({
-          role: "assistant",
-          content: aiResponse.content,
-          timestamp: new Date().toISOString(),
-        });
-
-        await this.ctx.storage.put("conversationHistory", this.conversationHistory);
-        return Response.json({ content: aiResponse.content });
-      }
-
-      // Reached max rounds
-      const fallbackMsg = "I've reached the maximum number of tool calls for this request. Here's what I've done so far based on the tool results above.";
-      this.conversationHistory.push({ role: "assistant", content: fallbackMsg, timestamp: new Date().toISOString() });
       await this.ctx.storage.put("conversationHistory", this.conversationHistory);
-      return Response.json({ content: fallbackMsg });
+      return Response.json({ content: responseContent });
     } catch (err) {
       await this.ctx.storage.put("conversationHistory", this.conversationHistory);
       const errorMessage = err instanceof Error ? err.message : "An unexpected error occurred";
-      console.error("Orchestrator HTTP chat error:", errorMessage);
+      console.error("Orchestrator HTTP chat error:", err);
       return Response.json({ error: errorMessage }, { status: 500 });
     }
   }
@@ -255,64 +264,11 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
   }
 
   private async handleChatMessage(ws: WebSocket, content: string): Promise<void> {
-    const model = this.config.model ?? DEFAULT_MODEL;
-    const maxRounds = this.config.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
-
-    this.conversationHistory.push({
-      role: "user",
-      content,
-      timestamp: new Date().toISOString(),
-    });
-
     try {
-      let rounds = 0;
+      const responseContent = await this.runConversationLoop(content);
 
-      while (rounds < maxRounds) {
-        rounds++;
-
-        const systemMessage: AIChatMessage = {
-          role: "system",
-          content: this.config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
-        };
-        const aiMessages = [systemMessage, ...conversationToAIMessages(this.conversationHistory)];
-        const aiResponse = await this.callWorkersAI(model, aiMessages);
-
-        if (aiResponse.toolCalls && aiResponse.toolCalls.length > 0) {
-          this.conversationHistory.push({
-            role: "assistant",
-            content: aiResponse.content || "",
-            toolCalls: aiResponse.toolCalls,
-            timestamp: new Date().toISOString(),
-          });
-
-          const toolResults = await this.executeToolCalls(aiResponse.toolCalls);
-
-          this.conversationHistory.push({
-            role: "tool",
-            content: "",
-            toolResults,
-            timestamp: new Date().toISOString(),
-          });
-
-          ws.send(JSON.stringify({ type: "tool_execution", toolCalls: aiResponse.toolCalls, toolResults }));
-          continue;
-        }
-
-        this.conversationHistory.push({
-          role: "assistant",
-          content: aiResponse.content,
-          timestamp: new Date().toISOString(),
-        });
-
-        await this.ctx.storage.put("conversationHistory", this.conversationHistory);
-        ws.send(JSON.stringify({ type: "response", content: aiResponse.content }));
-        return;
-      }
-
-      const fallbackMsg = "I've reached the maximum number of tool calls for this request. Here's what I've done so far based on the tool results above.";
-      this.conversationHistory.push({ role: "assistant", content: fallbackMsg, timestamp: new Date().toISOString() });
       await this.ctx.storage.put("conversationHistory", this.conversationHistory);
-      ws.send(JSON.stringify({ type: "response", content: fallbackMsg }));
+      ws.send(JSON.stringify({ type: "response", content: responseContent }));
     } catch (err) {
       await this.ctx.storage.put("conversationHistory", this.conversationHistory);
       const errorMessage = err instanceof Error ? err.message : "An unexpected error occurred";
@@ -321,29 +277,217 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
     }
   }
 
+  /**
+   * Main conversation loop that handles multi-turn tool calling.
+   * Supports both OpenAI-compatible models (kimi) and Hermes-style models.
+   */
+  private async runConversationLoop(userContent: string): Promise<string> {
+    const model = this.config.model ?? DEFAULT_MODEL;
+    const maxRounds = this.config.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
+
+    this.conversationHistory.push({
+      role: "user",
+      content: userContent,
+      timestamp: new Date().toISOString(),
+    });
+
+    let rounds = 0;
+
+    while (rounds < maxRounds) {
+      rounds++;
+
+      const systemMessage: AIChatMessage = {
+        role: "system",
+        content: this.config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
+      };
+      const aiMessages: AIChatMessage[] = [
+        systemMessage,
+        ...this.buildAIMessages(),
+      ];
+
+      const aiResponse = await this.callWorkersAI(model, aiMessages);
+
+      if (aiResponse.toolCalls && aiResponse.toolCalls.length > 0) {
+        console.log(`[Orchestrator] AI requested tool calls:`, JSON.stringify(aiResponse.toolCalls));
+        // Record the assistant message with tool calls
+        this.conversationHistory.push({
+          role: "assistant",
+          content: aiResponse.content || "",
+          toolCalls: aiResponse.toolCalls,
+          timestamp: new Date().toISOString(),
+        });
+
+        // Execute tools
+        const toolResults = await this.executeToolCalls(aiResponse.toolCalls);
+
+        // Record tool results
+        this.conversationHistory.push({
+          role: "tool",
+          content: "",
+          toolResults,
+          timestamp: new Date().toISOString(),
+        });
+
+        continue;
+      }
+
+      // Final text response — no tool calls
+      this.conversationHistory.push({
+        role: "assistant",
+        content: aiResponse.content,
+        timestamp: new Date().toISOString(),
+      });
+
+      return aiResponse.content;
+    }
+
+    // Reached max rounds
+    const fallbackMsg = "I've reached the maximum number of tool calls for this request.";
+    this.conversationHistory.push({ role: "assistant", content: fallbackMsg, timestamp: new Date().toISOString() });
+    return fallbackMsg;
+  }
+
+  /**
+   * Call Workers AI and normalize the response regardless of model format.
+   * Handles:
+   * - OpenAI chat completion format (kimi, etc): { choices: [{ message: { content, tool_calls } }] }
+   * - Hermes-style format: { response, tool_calls: [{ name, arguments }] }
+   * - Plain string response
+   */
   private async callWorkersAI(
     model: string,
     messages: AIChatMessage[],
   ): Promise<{ content: string; toolCalls?: ToolCall[] }> {
     const aiParams: Record<string, unknown> = { messages };
-    if (this.toolDefinitions.length > 0) aiParams.tools = this.toolDefinitions;
 
-    const response = (await this.env.AI.run(model as BaseAiTextGenerationModels, aiParams as AiTextGenerationInput)) as
-      | string
-      | { response?: string; tool_calls?: AIToolCallResponse[] };
+    if (this.toolDefinitions.length > 0) {
+      // Use OpenAI-style tool format for models like kimi that expect it
+      aiParams.tools = this.toolDefinitions.map((td) => ({
+        type: "function",
+        function: {
+          name: td.function.name,
+          description: td.function.description,
+          parameters: td.function.parameters,
+        },
+      }));
+    }
 
-    if (typeof response === "string") return { content: response };
+    const rawResponse = await this.env.AI.run(
+      model as any,
+      aiParams as AiTextGenerationInput,
+    );
 
-    const toolCalls = response.tool_calls?.map((tc, index) => ({
-      id: tc.id ?? `call_${Date.now()}_${index}`,
-      name: tc.function.name,
-      arguments: parseToolArguments(tc.function.arguments),
-    }));
+    return this.normalizeAIResponse(rawResponse);
+  }
 
-    return {
-      content: response.response ?? "",
-      toolCalls: toolCalls?.length ? toolCalls : undefined,
-    };
+  /**
+   * Normalize various Workers AI response formats into a consistent shape.
+   */
+  private normalizeAIResponse(
+    rawResponse: unknown,
+  ): { content: string; toolCalls?: ToolCall[] } {
+    // Plain string response
+    if (typeof rawResponse === "string") {
+      return { content: rawResponse };
+    }
+
+    const response = rawResponse as Record<string, unknown>;
+
+    // OpenAI chat completion format: { choices: [{ message: { content, tool_calls } }] }
+    if ("choices" in response && Array.isArray(response.choices)) {
+      const completion = response as unknown as OpenAIChatCompletion;
+      const message = completion.choices?.[0]?.message;
+
+      if (!message) {
+        return { content: "" };
+      }
+
+      const content = message.content ?? "";
+
+      if (message.tool_calls && message.tool_calls.length > 0) {
+        const toolCalls: ToolCall[] = message.tool_calls.map((tc, index) => ({
+          id: tc.id ?? `call_${Date.now()}_${index}`,
+          name: tc.function.name,
+          arguments: parseToolArguments(tc.function.arguments),
+        }));
+
+        return { content, toolCalls };
+      }
+
+      return { content };
+    }
+
+    // Hermes-style format: { response, tool_calls: [{ name, arguments }] }
+    if ("response" in response || "tool_calls" in response) {
+      const hermes = response as unknown as HermesAIResponse;
+      const content = hermes.response ?? "";
+
+      if (hermes.tool_calls && hermes.tool_calls.length > 0) {
+        const toolCalls: ToolCall[] = hermes.tool_calls
+          .map((tc, index) => {
+            const name = tc.function?.name ?? tc.name ?? "";
+            const args = tc.function?.arguments ?? tc.arguments ?? {};
+            if (!name) return null;
+            return {
+              id: tc.id ?? `call_${Date.now()}_${index}`,
+              name,
+              arguments: parseToolArguments(args),
+            };
+          })
+          .filter((tc): tc is NonNullable<typeof tc> => tc !== null);
+
+        return { content, toolCalls: toolCalls.length > 0 ? toolCalls : undefined };
+      }
+
+      return { content };
+    }
+
+    // Fallback: stringify the response
+    return { content: JSON.stringify(rawResponse) };
+  }
+
+  /**
+   * Build AI messages from conversation history.
+   * For OpenAI-compatible models, tool calls and results use the standard format.
+   */
+  private buildAIMessages(): AIChatMessage[] {
+    const aiMessages: AIChatMessage[] = [];
+
+    for (const msg of this.conversationHistory) {
+      if (msg.role === "tool" && msg.toolResults) {
+        // Each tool result becomes a separate "tool" message
+        for (const tr of msg.toolResults) {
+          aiMessages.push({
+            role: "tool",
+            content: tr.error
+              ? JSON.stringify({ error: tr.error })
+              : JSON.stringify(tr.result),
+            tool_call_id: tr.toolCallId,
+          });
+        }
+      } else if (msg.role === "assistant" && msg.toolCalls?.length) {
+        // Assistant message with tool_calls in OpenAI format
+        aiMessages.push({
+          role: "assistant",
+          content: msg.content || null,
+          tool_calls: msg.toolCalls.map((tc) => ({
+            id: tc.id,
+            type: "function" as const,
+            function: {
+              name: tc.name,
+              arguments: JSON.stringify(tc.arguments),
+            },
+          })),
+        });
+      } else {
+        aiMessages.push({
+          role: msg.role,
+          content: msg.content,
+        });
+      }
+    }
+
+    return aiMessages;
   }
 
   private async executeToolCalls(toolCalls: ToolCall[]): Promise<ToolResult[]> {
@@ -352,14 +496,42 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
     for (const toolCall of toolCalls) {
       try {
         if (this.mcpServices.length > 0) {
+          // Direct execution when services are available (e.g. setServices was called)
           const serviceCtx = this.buildServiceContext();
           results.push(await executeToolCall(toolCall, this.mcpServices, serviceCtx));
           continue;
         }
+
+        // Delegate tool execution back to the worker via internal endpoint
+        console.log(`[DO executeToolCalls] Calling tool: ${toolCall.name}, args:`, JSON.stringify(toolCall.arguments), `userId: ${this.authenticatedUser?.id ?? "NONE"}`);
+        const execResponse = await this.env.WORKER.fetch(
+          new Request("https://internal/__tool_execute", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              toolCallId: toolCall.id,
+              name: toolCall.name,
+              arguments: toolCall.arguments,
+              userId: this.authenticatedUser?.id,
+            }),
+          }),
+        );
+
+        if (!execResponse.ok) {
+          const errBody = await execResponse.text();
+          results.push({
+            toolCallId: toolCall.id,
+            result: null,
+            error: `Tool execution failed: ${errBody}`,
+          });
+          continue;
+        }
+
+        const execResult = (await execResponse.json()) as { result?: unknown; error?: string };
         results.push({
           toolCallId: toolCall.id,
-          result: null,
-          error: `Tool "${toolCall.name}" is registered but no handler is available in this context.`,
+          result: execResult.result ?? null,
+          error: execResult.error,
         });
       } catch (err) {
         results.push({
