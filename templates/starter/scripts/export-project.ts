@@ -18,6 +18,7 @@
 
 import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
+import { parse as jsoncParse } from "jsonc-parser";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const MODULES_DIR = join(ROOT, "src", "modules");
@@ -475,9 +476,7 @@ function readWranglerConfig() {
   }
 
   const raw = readFileSync(wranglerPath, "utf-8");
-  const json = raw.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
-  const cleaned = json.replace(/,\s*([}\]])/g, "$1");
-  const config = JSON.parse(cleaned);
+  const config = jsoncParse(raw);
 
   return {
     durableObjects: (config.durable_objects?.bindings ?? []).map((b: any) => ({
