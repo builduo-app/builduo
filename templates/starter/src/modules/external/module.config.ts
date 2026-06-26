@@ -23,6 +23,7 @@ import { queryRows } from "./services/query-rows.js";
 import { insertRow } from "./services/insert-row.js";
 import { updateRow } from "./services/update-row.js";
 import { deleteRow } from "./services/delete-row.js";
+import { listTables } from "./services/list-tables.js";
 
 export default defineModule({
   name: "external",
@@ -37,6 +38,6 @@ export default defineModule({
     // Assignments
     unassignRole, unassignPermission, listUserRoles, listRolePermissions,
     // Generic DB
-    queryRows, insertRow, updateRow, deleteRow,
+    queryRows, insertRow, updateRow, deleteRow, listTables,
   ],
 });
