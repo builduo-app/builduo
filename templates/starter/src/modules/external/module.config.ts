@@ -11,6 +11,7 @@ import { deleteUser } from "./services/delete-user.js";
 import { getRole } from "./services/get-role.js";
 import { updateRole } from "./services/update-role.js";
 import { deleteRole } from "./services/delete-role.js";
+import { listRoles } from "./services/list-roles.js";
 
 // ── Assignment management ───────────────────────────────────────────
 import { unassignRole } from "./services/unassign-role.js";
@@ -34,7 +35,7 @@ export default defineModule({
     // Users
     createUser, listUsers, getUser, updateUser, deleteUser,
     // Roles
-    getRole, updateRole, deleteRole,
+    getRole, updateRole, deleteRole, listRoles,
     // Assignments
     unassignRole, unassignPermission, listUserRoles, listRolePermissions,
     // Generic DB

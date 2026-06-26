@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { ServiceError, defineService } from "@buildee/framework";
-import { users } from "../../rbac/schemas/db.js";
+import { createAuth } from "../../lib/auth.js";
 
 export const createUser = defineService({
   inputSchema: z.object({
     email: z.string().email().max(255),
     name: z.string().max(255).optional(),
+    password: z.string().min(8).max(128),
   }),
   outputSchema: z.object({
-    id: z.string().uuid(),
+    id: z.string(),
     email: z.string(),
     name: z.string().nullable(),
     createdAt: z.string().datetime(),
@@ -18,30 +19,34 @@ export const createUser = defineService({
     api: {
       path: "/api/external/users",
       method: "POST",
-      description: "Create a new user",
+      description: "Create a new user via better-auth sign up",
       tags: ["external-users"],
       auth: false,
     },
   },
   handler: async (ctx, input) => {
-    try {
-      const [created] = await (ctx.db as any)
-        .insert(users)
-        .values({ email: input.email, name: input.name ?? null })
-        .returning();
+    const auth = createAuth(ctx.env as unknown as CloudflareBindings);
 
-      return {
-        id: created.id,
-        email: created.email,
-        name: created.name,
-        createdAt: created.createdAt.toISOString(),
-        updatedAt: created.updatedAt.toISOString(),
-      };
-    } catch (err: any) {
-      if (err?.code === "23505" || err?.message?.includes("unique") || err?.message?.includes("duplicate")) {
-        throw new ServiceError("CONFLICT", "Email already exists", 409);
-      }
-      throw err;
+    const result = await auth.api.signUpEmail({
+      body: {
+        email: input.email,
+        password: input.password,
+        name: input.name ?? "",
+      },
+    });
+
+    if (!result?.user) {
+      throw new ServiceError("CONFLICT", "Email already exists", 409);
     }
+
+    const user = result.user;
+
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name ?? null,
+      createdAt: user.createdAt instanceof Date ? user.createdAt.toISOString() : String(user.createdAt),
+      updatedAt: user.updatedAt instanceof Date ? user.updatedAt.toISOString() : String(user.updatedAt),
+    };
   },
 });

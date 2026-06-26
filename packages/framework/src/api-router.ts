@@ -82,6 +82,28 @@ export class ApiRouter {
 
     const isBodyMethod = ["post", "put", "patch"].includes(method);
 
+    // Extract path parameter names from the route path (e.g. "{user_id}" → "user_id")
+    const pathParamNames = (api.path.match(/\{(\w+)\}/g) || []).map((p) =>
+      p.slice(1, -1),
+    );
+
+    // Build a params schema from inputSchema fields that match path parameter names
+    const inputShape =
+      service.inputSchema instanceof z.ZodObject
+        ? (service.inputSchema as z.ZodObject<any>).shape
+        : {};
+    const paramsShape: Record<string, z.ZodTypeAny> = {};
+    const queryShape: Record<string, z.ZodTypeAny> = {};
+    for (const [key, schema] of Object.entries(inputShape)) {
+      if (pathParamNames.includes(key)) {
+        paramsShape[key] = schema as z.ZodTypeAny;
+      } else {
+        queryShape[key] = schema as z.ZodTypeAny;
+      }
+    }
+    const hasPathParams = Object.keys(paramsShape).length > 0;
+    const hasQueryParams = Object.keys(queryShape).length > 0;
+
     const route = createRoute({
       method,
       path: api.path,
@@ -98,9 +120,17 @@ export class ApiRouter {
               },
               required: true,
             },
+            ...(hasPathParams
+              ? { params: z.object(paramsShape) }
+              : {}),
           }
         : {
-            query: service.inputSchema,
+            ...(hasQueryParams
+              ? { query: z.object(queryShape) }
+              : {}),
+            ...(hasPathParams
+              ? { params: z.object(paramsShape) }
+              : {}),
           },
       responses: {
         200: {
@@ -174,9 +204,22 @@ export class ApiRouter {
     });
 
     app.openapi(route, async (c) => {
-      const input = isBodyMethod
-        ? c.req.valid("json" as never)
-        : c.req.valid("query" as never);
+      let input: Record<string, unknown>;
+      if (isBodyMethod) {
+        const body = c.req.valid("json" as never) as Record<string, unknown>;
+        const params = hasPathParams
+          ? (c.req.valid("param" as never) as Record<string, unknown>)
+          : {};
+        input = { ...body, ...params };
+      } else {
+        const query = hasQueryParams
+          ? (c.req.valid("query" as never) as Record<string, unknown>)
+          : {};
+        const params = hasPathParams
+          ? (c.req.valid("param" as never) as Record<string, unknown>)
+          : {};
+        input = { ...query, ...params };
+      }
 
       try {
         const ctx = createContext(c);
