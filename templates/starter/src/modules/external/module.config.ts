@@ -8,6 +8,7 @@ import { updateUser } from "./services/update-user.js";
 import { deleteUser } from "./services/delete-user.js";
 
 // ── Role CRUD (extends existing create/list) ────────────────────────
+import { createRole } from "./services/create-role.js";
 import { getRole } from "./services/get-role.js";
 import { updateRole } from "./services/update-role.js";
 import { deleteRole } from "./services/delete-role.js";
@@ -18,6 +19,9 @@ import { unassignRole } from "./services/unassign-role.js";
 import { unassignPermission } from "./services/unassign-permission.js";
 import { listUserRoles } from "./services/list-user-roles.js";
 import { listRolePermissions } from "./services/list-role-permissions.js";
+import { listPermissions } from "./services/list-permissions.js";
+import { assignPermission } from "./services/assign-permission.js";
+import { assignRole } from "./services/assign-role.js";
 
 // ── Generic DB row CRUD ─────────────────────────────────────────────
 import { queryRows } from "./services/query-rows.js";
@@ -35,9 +39,10 @@ export default defineModule({
     // Users
     createUser, listUsers, getUser, updateUser, deleteUser,
     // Roles
-    getRole, updateRole, deleteRole, listRoles,
+    createRole, getRole, updateRole, deleteRole, listRoles,
     // Assignments
     unassignRole, unassignPermission, listUserRoles, listRolePermissions,
+    listPermissions, assignPermission, assignRole,
     // Generic DB
     queryRows, insertRow, updateRow, deleteRow, listTables,
   ],
