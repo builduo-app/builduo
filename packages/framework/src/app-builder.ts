@@ -325,6 +325,7 @@ export class AppBuilder {
     // ── Per-Request Init Middleware ───────────────────────────────
 
     let envValidated = false;
+    let jwksConfigured = false;
     app.use("*", async (c, next) => {
       if (!envValidated) {
         const result = registry.validateEnv(c.env as unknown as Record<string, unknown>);
@@ -335,6 +336,20 @@ export class AppBuilder {
         }
         envValidated = true;
       }
+
+      // Configure JWKS for dual-auth (allows Builduo to call any API route)
+      if (!jwksConfigured) {
+        const jwksUrl = (c.env as any).JWKS_URL as string | undefined;
+        if (jwksUrl) {
+          authMiddleware.configureJwks({
+            jwksUrl,
+            issuer: (c.env as any).JWKS_ISSUER,
+            audience: (c.env as any).JWKS_AUDIENCE,
+          });
+        }
+        jwksConfigured = true;
+      }
+
       // Create a fresh DB client per-request to avoid
       // "Cannot perform I/O on behalf of a different request" errors.
       if ((c.env as any).DATABASE_URL) {

@@ -38,7 +38,7 @@ export type { QueueEnvelope } from "./context.js";
 
 // Auth Middleware
 export { AuthMiddleware } from "./auth.js";
-export type { AuthUser, AuthSession, BetterAuthAPI } from "./auth.js";
+export type { AuthUser, AuthSession, BetterAuthAPI, AuthSource, DualAuthJwksConfig } from "./auth.js";
 
 // RBAC Middleware
 export { RbacMiddleware, isValidPermission, hasPermission } from "./rbac.js";

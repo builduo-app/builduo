@@ -77,9 +77,10 @@ export class RbacMiddleware {
    * The returned middleware:
    * 1. Extracts the AuthUser from the Hono context
    * 2. Returns 401 if no user is present
-   * 3. Resolves the user's permissions via the injected resolver
-   * 4. Returns 403 if the user lacks the required permission
-   * 5. Calls `next()` if the permission check passes
+   * 3. For JWKS-authenticated users: uses permissions from the JWT claims
+   * 4. For session-authenticated users: resolves permissions via the injected resolver
+   * 5. Returns 403 if the user lacks the required permission
+   * 6. Calls `next()` if the permission check passes
    */
   forPermission(permission: string): MiddlewareHandler {
     const resolver = this.resolver;
@@ -92,7 +93,19 @@ export class RbacMiddleware {
         );
       }
 
-      const granted = await resolver.resolvePermissions(user.id);
+      // For JWKS-authenticated requests (from Builduo), use permissions
+      // carried in the JWT claims rather than querying the child app's DB.
+      // A wildcard "*" grants full access (used by Builduo platform calls).
+      let granted: string[];
+      if (user.authSource === "jwks" && user.jwksPermissions) {
+        if (user.jwksPermissions.includes("*")) {
+          return next();
+        }
+        granted = user.jwksPermissions;
+      } else {
+        granted = await resolver.resolvePermissions(user.id);
+      }
+
       if (!hasPermission(granted, permission)) {
         return c.json(
           { error: "FORBIDDEN", message: "Insufficient permissions" },
