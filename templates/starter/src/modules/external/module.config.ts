@@ -30,6 +30,10 @@ import { updateRow } from "./services/update-row.js";
 import { deleteRow } from "./services/delete-row.js";
 import { listTables } from "./services/list-tables.js";
 
+// ── Auth Settings ───────────────────────────────────────────────────
+import { getAuthSettings } from "./services/get-auth-settings.js";
+import { updateAuthSettings } from "./services/update-auth-settings.js";
+
 export default defineModule({
   name: "external",
   description: "External API for the main app — JWKS-authenticated CRUD for users, roles, permissions, and database rows",
@@ -45,5 +49,7 @@ export default defineModule({
     listPermissions, assignPermission, assignRole,
     // Generic DB
     queryRows, insertRow, updateRow, deleteRow, listTables,
+    // Auth Settings
+    getAuthSettings, updateAuthSettings,
   ],
 });

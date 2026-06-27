@@ -11,7 +11,7 @@
 import { AppBuilder } from "@buildee/framework";
 import { renderer } from "./renderer";
 import appConfig from "./app.config.js";
-import { createAuth } from "./lib/auth.js";
+import { createAuth, getEnabledProviders } from "./lib/auth.js";
 import { decryptPassword } from "./lib/crypto.js";
 import { LoginPage } from "./pages/login.js";
 import { SignupPage } from "./pages/signup.js";
@@ -54,8 +54,14 @@ const { app, scheduled, queue } = new AppBuilder().build({
   // Renderer + auth pages
   renderer: renderer,
   pages: {
-    login: (c) => c.render(<LoginPage />),
-    signup: (c) => c.render(<SignupPage />),
+    login: (c) => {
+      const enabledProviders = getEnabledProviders(c.env as unknown as Record<string, unknown>);
+      return c.render(<LoginPage enabledProviders={enabledProviders} />);
+    },
+    signup: (c) => {
+      const enabledProviders = getEnabledProviders(c.env as unknown as Record<string, unknown>);
+      return c.render(<SignupPage enabledProviders={enabledProviders} />);
+    },
   },
 });
 

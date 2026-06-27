@@ -30,30 +30,57 @@ function uuidv7(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** Check whether an env var is truthy ("true", "1", "yes") */
+function isEnabled(value: unknown): boolean {
+  if (!value) return false;
+  return ["true", "1", "yes"].includes(String(value).toLowerCase().trim());
+}
+
+/** Returns which social providers are enabled for the current env. */
+export function getEnabledProviders(env: Record<string, unknown>): { google: boolean; github: boolean } {
+  const e = env as any;
+  return {
+    google: isEnabled(e.SOCIAL_GOOGLE_ENABLED) && !!e.GOOGLE_CLIENT_ID && !!e.GOOGLE_CLIENT_SECRET,
+    github: isEnabled(e.SOCIAL_GITHUB_ENABLED) && !!e.GITHUB_CLIENT_ID && !!e.GITHUB_CLIENT_SECRET,
+  };
+}
+
 /**
  * Create a better-auth instance bound to the current request's env.
  *
  * On Cloudflare Workers the env bindings are only available inside
  * the fetch handler, so we build the auth instance per-request.
+ *
+ * Social providers are only registered when their corresponding
+ * SOCIAL_<PROVIDER>_ENABLED env var is set to a truthy value AND
+ * the required credentials are present.
  */
 export function createAuth(env: CloudflareBindings) {
   const db = drizzle(env.DATABASE_URL);
+  const e = env as any;
+  const enabled = getEnabledProviders(e);
+
+  // Build social providers object conditionally
+  const socialProviders: Record<string, any> = {};
+  if (enabled.google) {
+    socialProviders.google = {
+      clientId: e.GOOGLE_CLIENT_ID,
+      clientSecret: e.GOOGLE_CLIENT_SECRET,
+    };
+  }
+  if (enabled.github) {
+    socialProviders.github = {
+      clientId: e.GITHUB_CLIENT_ID,
+      clientSecret: e.GITHUB_CLIENT_SECRET,
+    };
+  }
 
   return betterAuth({
     database: drizzleAdapter(db, { provider: "pg", schema: authSchema }),
-    baseURL: env.BASE_URL,
-    secret: env.BETTER_AUTH_SECRET,
+    baseURL: e.BASE_URL,
+    secret: e.BETTER_AUTH_SECRET,
     basePath: "/api/auth",
-    socialProviders: {
-      google: {
-        clientId: env.GOOGLE_CLIENT_ID,
-        clientSecret: env.GOOGLE_CLIENT_SECRET,
-      },
-      github: {
-        clientId: env.GITHUB_CLIENT_ID,
-        clientSecret: env.GITHUB_CLIENT_SECRET,
-      },
-    },
+    socialProviders,
     emailAndPassword: {
       enabled: true,
     },
@@ -65,7 +92,7 @@ export function createAuth(env: CloudflareBindings) {
       },
     },
     advanced: {
-      disableOriginCheck: env.NODE_ENV !== "production",
+      disableOriginCheck: e.NODE_ENV !== "production",
       database: {
         generateId: () => uuidv7(),
       },
