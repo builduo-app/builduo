@@ -11,16 +11,24 @@ import type { RbacMiddleware } from "./rbac.js";
  * Zod input validation, and optional auth middleware.
  */
 export class ApiRouter {
+  private hiddenModules: Set<string>;
+
   constructor(
     private registry: ModuleRegistry,
     private authMiddleware?: MiddlewareHandler,
     private rbacMiddleware?: RbacMiddleware,
-  ) {}
+    options?: { hiddenModules?: string[] },
+  ) {
+    this.hiddenModules = new Set(options?.hiddenModules ?? []);
+  }
 
   /**
    * Build an OpenAPIHono app with routes for all API-exposed services.
    * Each route validates input via Zod, enforces auth when configured,
    * and generates OpenAPI metadata automatically.
+   *
+   * Services from hidden modules are registered as functional routes
+   * but excluded from the OpenAPI documentation.
    */
   buildRoutes(createContext: (c: any) => ServiceContext): OpenAPIHono {
     const app = new OpenAPIHono({
@@ -39,10 +47,14 @@ export class ApiRouter {
       },
     });
 
-    const services = this.registry.getApiServices();
+    const servicesWithModule = this.registry.getApiServicesWithModule();
 
-    for (const service of services) {
-      this.registerService(app, service, createContext);
+    for (const { module, service } of servicesWithModule) {
+      if (this.hiddenModules.has(module)) {
+        this.registerHiddenService(app, service, createContext);
+      } else {
+        this.registerService(app, service, createContext);
+      }
     }
 
     // Auto-register OpenAPI spec endpoint
@@ -243,5 +255,90 @@ export class ApiRouter {
         );
       }
     });
+  }
+
+  /**
+   * Register a service as a plain Hono route (functional but hidden from OpenAPI docs).
+   * Used for modules that should not appear in the public API documentation.
+   */
+  private registerHiddenService(
+    app: OpenAPIHono,
+    service: ServiceDefinition,
+    createContext: (c: any) => ServiceContext,
+  ): void {
+    const api = service.exposure.api!;
+    const method = api.method.toLowerCase() as Lowercase<HttpMethod>;
+    const authRequired = api.auth !== false;
+    const permission = api.permission;
+
+    if (permission && !isValidPermission(permission)) {
+      throw new Error(
+        `Invalid permission "${permission}" on service "${api.path}". Permission must match the format "module:action" (lowercase alphanumeric and hyphens only).`,
+      );
+    }
+
+    const middleware: MiddlewareHandler[] = [];
+    if (authRequired && this.authMiddleware) {
+      middleware.push(this.authMiddleware);
+    }
+    if (authRequired && permission && this.rbacMiddleware) {
+      middleware.push(this.rbacMiddleware.forPermission(permission));
+    }
+
+    const isBodyMethod = ["post", "put", "patch"].includes(method);
+
+    const handler = async (c: any) => {
+      let input: Record<string, unknown>;
+      if (isBodyMethod) {
+        input = { ...(await c.req.json()), ...c.req.param() };
+      } else {
+        input = { ...c.req.query(), ...c.req.param() };
+      }
+
+      // Validate input with Zod
+      const parsed = service.inputSchema.safeParse(input);
+      if (!parsed.success) {
+        const details = parsed.error.issues.map((issue: any) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+          code: issue.code,
+        }));
+        return c.json(
+          { error: "VALIDATION_ERROR", message: "Validation failed", details },
+          400,
+        );
+      }
+
+      try {
+        const ctx = createContext(c);
+        const result = await service.handler(ctx, parsed.data);
+        return c.json(result, 200);
+      } catch (err) {
+        if (err instanceof ServiceError) {
+          return c.json(
+            {
+              error: err.code,
+              message: err.message,
+              ...(err.details ? { details: err.details } : {}),
+            },
+            err.statusCode as any,
+          );
+        }
+        console.error("Unhandled service error:", err);
+        return c.json(
+          { error: "INTERNAL_ERROR", message: "An unexpected error occurred" },
+          500,
+        );
+      }
+    };
+
+    // Convert path from OpenAPI format {param} to Hono format :param
+    const honoPath = api.path.replace(/\{(\w+)\}/g, ":$1");
+
+    if (middleware.length > 0) {
+      (app as any)[method](honoPath, ...middleware, handler);
+    } else {
+      (app as any)[method](honoPath, handler);
+    }
   }
 }

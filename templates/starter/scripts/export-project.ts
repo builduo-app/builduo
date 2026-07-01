@@ -503,10 +503,14 @@ function readWranglerConfig() {
 
 // ── Aggregate ───────────────────────────────────────────────────────
 
+/** Modules excluded from the public OpenAPI spec */
+const HIDDEN_MODULES = new Set(["external"]);
+
 function buildOpenApiSpec(modules: ModuleExport[]) {
   const paths: Record<string, Record<string, unknown>> = {};
 
   for (const mod of modules) {
+    if (HIDDEN_MODULES.has(mod.name)) continue;
     for (const svc of mod.services) {
       if (!svc.openapi) continue;
       const { path, method, ...rest } = svc.openapi;
@@ -551,6 +555,7 @@ function main() {
   const outFile = outIdx !== -1 ? args[outIdx + 1] : undefined;
 
   const modules = discoverModules();
+  const publicModules = modules.filter((m) => !HIDDEN_MODULES.has(m.name));
   const packages = readPackageJson();
   const env = collectEnv(modules);
   const cloudflare = readWranglerConfig();
@@ -558,7 +563,7 @@ function main() {
   const result = {
     name: "buildee",
     generatedAt: new Date().toISOString(),
-    modules,
+    modules: publicModules,
     packages,
     env,
     cloudflare,

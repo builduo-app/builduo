@@ -45,6 +45,16 @@ export class ModuleRegistry {
     return [...this.services.values()].filter((s) => s.exposure.api != null);
   }
 
+  /** Get API services with their parent module name */
+  getApiServicesWithModule(): { module: string; service: ServiceDefinition }[] {
+    return [...this.services.entries()]
+      .filter(([, s]) => s.exposure.api != null)
+      .map(([qualifiedId, service]) => ({
+        module: qualifiedId.split(".")[0],
+        service,
+      }));
+  }
+
   /** Get services exposed as MCP tools */
   getMcpServices(): ServiceDefinition[] {
     return [...this.services.values()].filter((s) => s.exposure.mcp != null);

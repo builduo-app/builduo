@@ -222,7 +222,9 @@ export class AppBuilder {
 
     // ── Exposure Layers ───────────────────────────────────────────
 
-    const apiRouter = new ApiRouter(registry, authMiddleware.middleware(), rbacMiddleware);
+    const apiRouter = new ApiRouter(registry, authMiddleware.middleware(), rbacMiddleware, {
+      hiddenModules: features.externalApi ? ["external"] : [],
+    });
     const mcpAdapter = new McpServerAdapter(registry, contextFromHono);
     const scheduler = new Scheduler(registry, contextFromEnv);
     const queueWorker = new QueueWorker(registry, contextFromEnv);
@@ -362,28 +364,6 @@ export class AppBuilder {
       await next();
     });
 
-    // ── API Routes ────────────────────────────────────────────────
-
-    const apiApp = apiRouter.buildRoutes(contextFromHono);
-    app.route("/", apiApp);
-
-    // ── Queue Job Dispatch ────────────────────────────────────────
-
-    app.post("/__jobs", async (c) => {
-      const env = c.env as CloudflareBindings;
-      const execCtx = c.executionCtx as ExecutionContext;
-      return queueWorker.handleJobRequest(c.req.raw, env, execCtx);
-    });
-
-    // ── MCP Endpoint ──────────────────────────────────────────────
-
-    if (features.mcp && createAuth) {
-      app.all("/mcp", mcpBearerAuth(async (env, headers) => {
-        const auth = createAuth(env);
-        return auth.api.getSession({ headers }) as any;
-      }), (c) => mcpAdapter.handleRequest(c));
-    }
-
     // ── External API (JWKS) ───────────────────────────────────────
 
     if (features.externalApi) {
@@ -410,6 +390,28 @@ export class AppBuilder {
 
         return jwksAuth.middleware()(c, next);
       });
+    }
+
+    // ── API Routes ────────────────────────────────────────────────
+
+    const apiApp = apiRouter.buildRoutes(contextFromHono);
+    app.route("/", apiApp);
+
+    // ── Queue Job Dispatch ────────────────────────────────────────
+
+    app.post("/__jobs", async (c) => {
+      const env = c.env as CloudflareBindings;
+      const execCtx = c.executionCtx as ExecutionContext;
+      return queueWorker.handleJobRequest(c.req.raw, env, execCtx);
+    });
+
+    // ── MCP Endpoint ──────────────────────────────────────────────
+
+    if (features.mcp && createAuth) {
+      app.all("/mcp", mcpBearerAuth(async (env, headers) => {
+        const auth = createAuth(env);
+        return auth.api.getSession({ headers }) as any;
+      }), (c) => mcpAdapter.handleRequest(c));
     }
 
     // ── AI Orchestrator Chat ──────────────────────────────────────
