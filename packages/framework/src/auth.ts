@@ -127,9 +127,16 @@ export class AuthMiddleware {
 
       // ── Fall back to JWKS Bearer token ──────────────────────────
       const authHeader = c.req.header("Authorization");
+      const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
 
-      if (authHeader?.startsWith("Bearer ") && this.jwksClient) {
-        const token = authHeader.slice(7);
+      // Also check for token in query params (needed for WebSocket connections
+      // where the browser cannot set custom headers)
+      const url = new URL(c.req.url);
+      const queryToken = url.searchParams.get("token");
+
+      const token = bearerToken || queryToken;
+
+      if (token && this.jwksClient) {
 
         try {
           const claims = await this.jwksClient.verify(token);
