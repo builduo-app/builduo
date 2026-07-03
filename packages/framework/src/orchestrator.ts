@@ -112,6 +112,11 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
       return this.handleHttpChat(request);
     }
 
+    // Retrieve conversation history
+    if (request.method === "GET" && url.pathname.endsWith("/history")) {
+      return this.handleGetHistory();
+    }
+
     const upgradeHeader = request.headers.get("Upgrade");
     if (upgradeHeader?.toLowerCase() === "websocket") {
       await this.ensureInitialized();
@@ -134,7 +139,7 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
       return this.handleWebSocketUpgrade();
     }
 
-    return new Response("Expected WebSocket, POST /configure, or POST /chat", {
+    return new Response("Expected WebSocket, POST /configure, POST /chat, or GET /history", {
       status: 400,
     });
   }
@@ -162,6 +167,14 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
     } catch {
       return Response.json({ error: "Invalid configuration" }, { status: 400 });
     }
+  }
+
+  /**
+   * Return the full conversation history for this DO instance.
+   */
+  private async handleGetHistory(): Promise<Response> {
+    await this.ensureInitialized();
+    return Response.json({ messages: this.conversationHistory });
   }
 
   /**

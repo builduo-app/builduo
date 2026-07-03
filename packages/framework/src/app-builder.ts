@@ -417,7 +417,6 @@ export class AppBuilder {
     // ── AI Orchestrator Chat ──────────────────────────────────────
 
     if (features.chat && orchestrator) {
-      let orchestratorConfigured = false;
 
       // Internal endpoint for DO → Worker tool execution callback
       app.post("/__tool_execute", async (c) => {
@@ -467,27 +466,43 @@ export class AppBuilder {
 
       app.all("/chat", authMiddleware.middleware(), async (c) => {
         const env = c.env as CloudflareBindings;
-        const id = env.ORCHESTRATOR.idFromName("default");
+        const user = AuthMiddleware.getUserFromContext(c);
+        const userId = user?.id ?? "default";
+
+        // Each user gets their own orchestrator DO instance for isolated conversation history
+        const id = env.ORCHESTRATOR.idFromName(userId);
         const stub = env.ORCHESTRATOR.get(id);
 
-        if (!orchestratorConfigured) {
-          const tools = buildToolDefinitions(registry.getMcpServices());
-          await stub.fetch(new Request("https://orchestrator/configure", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              tools,
-              config: {
-                systemPrompt: orchestrator.systemPrompt,
-                model: orchestrator.model,
-                maxToolRounds: orchestrator.maxToolRounds,
-              },
-            }),
-          }));
-          orchestratorConfigured = true;
-        }
+        // Configure the DO on first use (per-instance, tracked by DO itself)
+        const tools = buildToolDefinitions(registry.getMcpServices());
+        await stub.fetch(new Request("https://orchestrator/configure", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tools,
+            config: {
+              systemPrompt: orchestrator.systemPrompt,
+              model: orchestrator.model,
+              maxToolRounds: orchestrator.maxToolRounds,
+            },
+          }),
+        }));
 
         return stub.fetch(c.req.raw);
+      });
+
+      // Retrieve conversation history for the authenticated user
+      app.get("/chat/history", authMiddleware.middleware(), async (c) => {
+        const env = c.env as CloudflareBindings;
+        const user = AuthMiddleware.getUserFromContext(c);
+        const userId = user?.id ?? "default";
+
+        const id = env.ORCHESTRATOR.idFromName(userId);
+        const stub = env.ORCHESTRATOR.get(id);
+
+        return stub.fetch(new Request("https://orchestrator/history", {
+          method: "GET",
+        }));
       });
     }
 
