@@ -204,6 +204,12 @@ export class AppBuilder {
             if (!cachedDb) return [];
             return permissionResolver.resolvePermissions(userId, cachedDb);
           },
+          resolvePermissionsWithScope: permissionResolver.resolvePermissionsWithScope
+            ? async (userId: string) => {
+                if (!cachedDb) return [];
+                return permissionResolver.resolvePermissionsWithScope!(userId, cachedDb);
+              }
+            : undefined,
         })
       : undefined;
 
@@ -217,7 +223,8 @@ export class AppBuilder {
       const env = c.env as CloudflareBindings;
       const execCtx = c.executionCtx as ExecutionContext;
       const user = AuthMiddleware.getUserFromContext(c);
-      return createServiceContext(env, execCtx, { db: cachedDb, user, request: c.req.raw });
+      const dataScope = RbacMiddleware.getDataScope(c);
+      return createServiceContext(env, execCtx, { db: cachedDb, user, request: c.req.raw, dataScope });
     }
 
     // ── Exposure Layers ───────────────────────────────────────────

@@ -36,6 +36,8 @@ export const userRoles = pgTable("user_roles", {
 export const rolePermissions = pgTable("role_permissions", {
   roleId: uuid("role_id").notNull().references(() => roles.id, { onDelete: "cascade" }),
   permissionId: uuid("permission_id").notNull().references(() => permissions.id, { onDelete: "cascade" }),
+  /** Data scope: 'all' = access all records, 'own' = only records owned by the user */
+  dataScope: varchar("data_scope", { length: 20 }).notNull().default("all"),
   assignedAt: timestamp("assigned_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   primaryKey({ columns: [table.roleId, table.permissionId] }),

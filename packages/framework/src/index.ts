@@ -41,8 +41,8 @@ export { AuthMiddleware } from "./auth.js";
 export type { AuthUser, AuthSession, BetterAuthAPI, AuthSource, DualAuthJwksConfig } from "./auth.js";
 
 // RBAC Middleware
-export { RbacMiddleware, isValidPermission, hasPermission } from "./rbac.js";
-export type { PermissionResolver } from "./rbac.js";
+export { RbacMiddleware, isValidPermission, hasPermission, resolveDataScope } from "./rbac.js";
+export type { PermissionResolver, DataScope, ResolvedPermission } from "./rbac.js";
 
 // Transport Layer
 export { TransportLayer } from "./transport.js";

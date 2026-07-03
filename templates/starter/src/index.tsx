@@ -16,7 +16,7 @@ import { decryptPassword } from "./lib/crypto.js";
 import { LoginPage } from "./pages/login.js";
 import { SignupPage } from "./pages/signup.js";
 import { DrizzlePermissionResolver } from "./modules/rbac/resolver.js";
-import type { DrizzleClient } from "@buildee/framework";
+import type { DrizzleClient, ResolvedPermission } from "@buildee/framework";
 
 // ── Permission Resolver ─────────────────────────────────────────────
 
@@ -25,6 +25,11 @@ const permissionResolver = {
     if (!db) return [];
     const resolver = new DrizzlePermissionResolver(db);
     return resolver.resolvePermissions(userId);
+  },
+  async resolvePermissionsWithScope(userId: string, db?: DrizzleClient): Promise<ResolvedPermission[]> {
+    if (!db) return [];
+    const resolver = new DrizzlePermissionResolver(db);
+    return resolver.resolvePermissionsWithScope(userId);
   },
 };
 

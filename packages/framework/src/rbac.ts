@@ -1,5 +1,16 @@
-import type { MiddlewareHandler } from "hono";
+import type { MiddlewareHandler, Context } from "hono";
 import { AuthMiddleware } from "./auth.js";
+
+// ── Data Scope ──────────────────────────────────────────────────────
+
+/** Resource-level data scope: controls which records a user can access */
+export type DataScope = "all" | "own";
+
+/** A permission paired with its effective data scope */
+export interface ResolvedPermission {
+  action: string;
+  dataScope: DataScope;
+}
 
 // ── Permission Validation ────────────────────────────────────────────
 
@@ -33,6 +44,25 @@ export function hasPermission(granted: string[], required: string): boolean {
   );
 }
 
+/**
+ * Resolves the effective data scope for a required permission from a set
+ * of granted permissions with scopes. The most permissive scope wins
+ * (i.e. if any matching grant has 'all', the result is 'all').
+ */
+export function resolveDataScope(
+  granted: ResolvedPermission[],
+  required: string,
+): DataScope {
+  const requiredModule = required.split(":")[0];
+  let scope: DataScope = "own";
+  for (const p of granted) {
+    if (p.action === required || p.action === `${requiredModule}:*`) {
+      if (p.dataScope === "all") return "all";
+    }
+  }
+  return scope;
+}
+
 // ── PermissionResolver Interface ────────────────────────────────────
 
 /**
@@ -42,9 +72,14 @@ export function hasPermission(granted: string[], required: string): boolean {
  *
  * The optional `db` parameter is provided by the framework's AppBuilder
  * with the current per-request database client.
+ *
+ * Implementors may optionally provide `resolvePermissionsWithScope` to
+ * support resource-level data scoping. If not provided, all permissions
+ * default to data scope 'all' (backwards-compatible).
  */
 export interface PermissionResolver {
   resolvePermissions(userId: string, db?: any): Promise<string[]>;
+  resolvePermissionsWithScope?(userId: string, db?: any): Promise<ResolvedPermission[]>;
 }
 
 // ── Static (In-Memory) Resolver ─────────────────────────────────────
@@ -54,13 +89,31 @@ export interface PermissionResolver {
  * Useful for testing and static configuration.
  */
 export class StaticPermissionResolver implements PermissionResolver {
-  constructor(private permissions: Map<string, string[]>) {}
+  private scopedPermissions?: Map<string, ResolvedPermission[]>;
+
+  constructor(
+    private permissions: Map<string, string[]>,
+    scopedPermissions?: Map<string, ResolvedPermission[]>,
+  ) {
+    this.scopedPermissions = scopedPermissions;
+  }
 
   async resolvePermissions(userId: string): Promise<string[]> {
     return this.permissions.get(userId) ?? [];
   }
+
+  async resolvePermissionsWithScope(userId: string): Promise<ResolvedPermission[]> {
+    if (this.scopedPermissions) {
+      return this.scopedPermissions.get(userId) ?? [];
+    }
+    // Fallback: wrap flat permissions as 'all' scope
+    return (this.permissions.get(userId) ?? []).map((action) => ({ action, dataScope: "all" }));
+  }
 }
 
+// ── Hono Context Key ────────────────────────────────────────────────
+
+const DATA_SCOPE_KEY = "dataScope";
 
 // ── RBAC Middleware ─────────────────────────────────────────────────
 
@@ -68,9 +121,20 @@ export class StaticPermissionResolver implements PermissionResolver {
  * Hono middleware that enforces permission checks after authentication.
  * Uses a `PermissionResolver` to look up the authenticated user's granted
  * permissions and compares them against the required permission for the route.
+ *
+ * When scope-aware resolution is available, the middleware also sets the
+ * effective `DataScope` on the Hono context for downstream handlers.
  */
 export class RbacMiddleware {
   constructor(private resolver: PermissionResolver) {}
+
+  /**
+   * Retrieve the effective data scope set by the RBAC middleware.
+   * Returns 'all' if no scope was explicitly set (e.g. JWKS wildcard).
+   */
+  static getDataScope(c: Context): DataScope {
+    return c.get(DATA_SCOPE_KEY) ?? "all";
+  }
 
   /**
    * Returns a `MiddlewareHandler` scoped to the given permission string.
@@ -80,7 +144,8 @@ export class RbacMiddleware {
    * 3. For JWKS-authenticated users: uses permissions from the JWT claims
    * 4. For session-authenticated users: resolves permissions via the injected resolver
    * 5. Returns 403 if the user lacks the required permission
-   * 6. Calls `next()` if the permission check passes
+   * 6. Sets the effective DataScope on the Hono context
+   * 7. Calls `next()` if the permission check passes
    */
   forPermission(permission: string): MiddlewareHandler {
     const resolver = this.resolver;
@@ -96,23 +161,46 @@ export class RbacMiddleware {
       // For JWKS-authenticated requests (from Builduo), use permissions
       // carried in the JWT claims rather than querying the child app's DB.
       // A wildcard "*" grants full access (used by Builduo platform calls).
-      let granted: string[];
       if (user.authSource === "jwks" && user.jwksPermissions) {
         if (user.jwksPermissions.includes("*")) {
+          c.set(DATA_SCOPE_KEY, "all");
           return next();
         }
-        granted = user.jwksPermissions;
-      } else {
-        granted = await resolver.resolvePermissions(user.id);
+        const granted = user.jwksPermissions;
+        if (!hasPermission(granted, permission)) {
+          return c.json(
+            { error: "FORBIDDEN", message: "Insufficient permissions" },
+            403,
+          );
+        }
+        // ponytail: JWKS tokens don't carry scope yet — default to 'all'
+        c.set(DATA_SCOPE_KEY, "all");
+        return next();
       }
 
+      // Use scope-aware resolution when available
+      if (resolver.resolvePermissionsWithScope) {
+        const granted = await resolver.resolvePermissionsWithScope(user.id);
+        const actions = granted.map((p) => p.action);
+        if (!hasPermission(actions, permission)) {
+          return c.json(
+            { error: "FORBIDDEN", message: "Insufficient permissions" },
+            403,
+          );
+        }
+        c.set(DATA_SCOPE_KEY, resolveDataScope(granted, permission));
+        return next();
+      }
+
+      // Fallback: flat permission check, scope defaults to 'all'
+      const granted = await resolver.resolvePermissions(user.id);
       if (!hasPermission(granted, permission)) {
         return c.json(
           { error: "FORBIDDEN", message: "Insufficient permissions" },
           403,
         );
       }
-
+      c.set(DATA_SCOPE_KEY, "all");
       await next();
     };
   }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
+import type { DataScope } from "./rbac.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
 
@@ -50,6 +51,8 @@ export interface ServiceContext {
   ai: Ai;
   env: CloudflareBindings;
   user?: AuthUser;
+  /** Effective data scope for the current request's permission ('all' | 'own'). Undefined for non-HTTP contexts (cron, queue). */
+  dataScope?: DataScope;
   /** The raw incoming Request — available when the service is invoked via HTTP */
   request?: Request;
   waitUntil: (promise: Promise<unknown>) => void;

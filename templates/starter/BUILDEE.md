@@ -113,7 +113,60 @@ Injected into every handler:
 - Session auth via `better-auth` at `/api/auth/**`
 - MCP endpoint (`/mcp`) uses Bearer token auth (OAuth 2 / RFC 9728)
 - External API (`/api/external/*`) uses JWKS-verified JWTs
-- RBAC permissions follow `module:action` format (e.g. `rbac:manage-roles`)
+
+### RBAC
+
+Permission checks use a `module:action` format (e.g. `rbac:manage-roles`). The system has three layers:
+
+**Schema** (`src/modules/rbac/schemas/db.ts`):
+- `roles` — role definitions (name, description)
+- `permissions` — permission definitions (action string)
+- `userRoles` — many-to-many user↔role assignment
+- `rolePermissions` — many-to-many role↔permission with a `data_scope` column
+
+**Services** (`src/modules/rbac/services/`):
+- `create-role`, `list-roles` — role CRUD
+- `create-permission`, `list-permissions` — permission CRUD
+- `assign-role` — assign a role to a user
+- `assign-permission` — assign a permission to a role
+
+**Resolution** (`src/modules/rbac/resolver.ts`):
+- `DrizzlePermissionResolver` implements the framework's `PermissionResolver` interface
+- `resolvePermissions(userId)` — returns flat action strings
+- `resolvePermissionsWithScope(userId)` — returns `{ action, dataScope }[]` with most-permissive-wins deduplication
+
+#### Data Scope (Resource-Level Authorization)
+
+The `role_permissions.data_scope` column controls record-level access:
+
+| Value | Meaning |
+|-------|---------|
+| `'all'` | User can access all records (default) |
+| `'own'` | User can only access records they own |
+
+When a role grants a permission, the scope is stored alongside it. If a user has multiple roles granting the same permission with different scopes, the most permissive scope wins (`'all'` > `'own'`).
+
+The framework middleware resolves the effective scope and injects it into `ServiceContext`:
+
+```ts
+handler: async (ctx, input) => {
+  const conditions = [];
+  if (ctx.dataScope === "own" && ctx.user) {
+    conditions.push(eq(records.userId, ctx.user.id));
+  }
+  // ... build query with conditions
+}
+```
+
+- `ctx.dataScope` — `'all'` | `'own'` | `undefined` (undefined for non-HTTP contexts like cron/queue)
+- JWKS-authenticated requests (from Builduo) default to `dataScope: 'all'`
+- If `resolvePermissionsWithScope` is not implemented on the resolver, all permissions default to `'all'`
+
+**Framework exports** for data scope:
+- `DataScope` type — `'all' | 'own'`
+- `ResolvedPermission` type — `{ action: string; dataScope: DataScope }`
+- `resolveDataScope(granted, required)` — pure function to compute effective scope
+- `RbacMiddleware.getDataScope(c)` — read scope from Hono context in custom middleware
 
 ### Error Handling
 

@@ -8,6 +8,13 @@
       "when": 1780311455112,
       "tag": "0000_chilly_pride",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1751554800000,
+      "tag": "0001_add_data_scope",
+      "breakpoints": true
     }
   ]
 }

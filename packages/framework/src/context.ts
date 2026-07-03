@@ -24,7 +24,7 @@ export interface QueueEnvelope<T = unknown> {
 export function createServiceContext(
   env: CloudflareBindings,
   ctx: ExecutionContext,
-  overrides?: { db?: unknown; user?: unknown; request?: Request },
+  overrides?: { db?: unknown; user?: unknown; request?: Request; dataScope?: unknown },
 ): ServiceContext {
   return {
     db: overrides?.db ?? null,
@@ -32,6 +32,7 @@ export function createServiceContext(
     ai: env.AI,
     env,
     user: overrides?.user,
+    dataScope: overrides?.dataScope as ServiceContext["dataScope"],
     request: overrides?.request,
     waitUntil: ctx.waitUntil.bind(ctx),
     enqueue: async <T>(queueName: string, payload: T): Promise<void> => {
