@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ServiceError, defineService } from "@buildee/framework";
-import { createAuth } from "../../lib/auth.js";
+import { createAuth } from "../../../lib/auth.js";
 
 export const createUser = defineService({
   inputSchema: z.object({

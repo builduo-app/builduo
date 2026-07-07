@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import type { MiddlewareHandler, Context } from "hono";
 import type { ModuleConfig } from "./types.js";
 import type { ServiceContext } from "./types.js";
@@ -425,6 +426,10 @@ export class AppBuilder {
 
     if (features.chat && orchestrator) {
 
+      // ponytail: CORS preflight for /chat routes — browser sends OPTIONS before the real request
+      app.use("/chat/*", cors());
+      app.use("/chat", cors());
+
       // Internal endpoint for DO → Worker tool execution callback
       app.post("/__tool_execute", async (c) => {
         const body = await c.req.json() as {
@@ -471,6 +476,20 @@ export class AppBuilder {
         }
       });
 
+      // Retrieve conversation history for the authenticated user
+      app.get("/chat/history", authMiddleware.middleware(), async (c) => {
+        const env = c.env as CloudflareBindings;
+        const user = AuthMiddleware.getUserFromContext(c);
+        const userId = user?.id ?? "default";
+
+        const id = env.ORCHESTRATOR.idFromName(userId);
+        const stub = env.ORCHESTRATOR.get(id);
+
+        return stub.fetch(new Request("https://orchestrator/history", {
+          method: "GET",
+        }));
+      });
+
       app.all("/chat", authMiddleware.middleware(), async (c) => {
         const env = c.env as CloudflareBindings;
         const user = AuthMiddleware.getUserFromContext(c);
@@ -496,20 +515,6 @@ export class AppBuilder {
         }));
 
         return stub.fetch(c.req.raw);
-      });
-
-      // Retrieve conversation history for the authenticated user
-      app.get("/chat/history", authMiddleware.middleware(), async (c) => {
-        const env = c.env as CloudflareBindings;
-        const user = AuthMiddleware.getUserFromContext(c);
-        const userId = user?.id ?? "default";
-
-        const id = env.ORCHESTRATOR.idFromName(userId);
-        const stub = env.ORCHESTRATOR.get(id);
-
-        return stub.fetch(new Request("https://orchestrator/history", {
-          method: "GET",
-        }));
       });
     }
 

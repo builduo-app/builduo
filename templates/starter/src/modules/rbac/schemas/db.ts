@@ -25,7 +25,7 @@ export const permissions = pgTable("permissions", {
 
 /** User-Roles join table — many-to-many between users and roles */
 export const userRoles = pgTable("user_roles", {
-  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   roleId: uuid("role_id").notNull().references(() => roles.id, { onDelete: "cascade" }),
   assignedAt: timestamp("assigned_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
