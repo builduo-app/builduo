@@ -26,10 +26,10 @@ export class McpServerAdapter {
   }
 
   /** Register all MCP-exposed services as tools on the McpServer */
-  registerTools(): void {
-    const services = this.registry.getMcpServices();
+  registerTools(services?: ServiceDefinition[]): void {
+    const toRegister = services ?? this.registry.getMcpServices();
 
-    for (const service of services) {
+    for (const service of toRegister) {
       const mcp = service.exposure.mcp!;
 
       this.server.registerTool(

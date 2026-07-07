@@ -36,6 +36,8 @@ export interface AppFeatures {
   chat?: boolean;
   /** Mount /api/auth/* and auth pages (/login, /signup) */
   auth?: boolean;
+  /** Allowlist of MCP tool names exposed to orchestrator + /mcp endpoint. If undefined, all MCP-capable services are exposed. */
+  mcpTools?: string[];
 }
 
 /** AI orchestrator settings */
@@ -188,6 +190,14 @@ export class AppBuilder {
       registry.register(mod);
     }
 
+    // ponytail: single filter point for the mcpTools allowlist.
+    // If mcpTools is defined, only named tools are exposed; otherwise all.
+    const getActiveMcpServices = () => {
+      const all = registry.getMcpServices();
+      if (!features.mcpTools) return all;
+      return all.filter(s => features.mcpTools!.includes(s.exposure.mcp!.name));
+    };
+
     // ── Auth & RBAC Setup ─────────────────────────────────────────
 
     let cachedDb: DrizzleClient | null = null;
@@ -280,7 +290,7 @@ export class AppBuilder {
     const scheduler = new Scheduler(registry, contextFromEnv);
     const queueWorker = new QueueWorker(registry, contextFromEnv);
 
-    mcpAdapter.registerTools();
+    mcpAdapter.registerTools(getActiveMcpServices());
 
     // Register WebSocket handlers
     for (const service of registry.getApiServices()) {
@@ -558,7 +568,7 @@ export class AppBuilder {
 
         const serviceCtx = createServiceContext(env, execCtx, { db, user });
 
-        const mcpServices = registry.getMcpServices();
+        const mcpServices = getActiveMcpServices();
         console.log(`[__tool_execute] Available tools: ${mcpServices.map(s => s.exposure.mcp?.name).join(", ")}`);
 
         const service = mcpServices.find((s) => s.exposure.mcp?.name === body.name);
@@ -609,7 +619,7 @@ export class AppBuilder {
         const stub = env.ORCHESTRATOR.get(id);
 
         // Configure the DO on first use (per-instance, tracked by DO itself)
-        const tools = buildToolDefinitions(registry.getMcpServices());
+        const tools = buildToolDefinitions(getActiveMcpServices());
         await stub.fetch(new Request("https://orchestrator/configure", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

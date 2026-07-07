@@ -16,15 +16,28 @@ Modular Cloudflare Worker application built with Hono, Drizzle ORM, and a custom
 
 ## Cloudflare Bindings
 
-Defined in `wrangler.jsonc`, typed via `CloudflareBindings` in `worker-configuration.d.ts`:
+Defined in `wrangler.jsonc`, typed via `CloudflareBindings` in `worker-configuration.d.ts`.
+Run `pnpm run cf-typegen` after editing `wrangler.jsonc` to regenerate the type file.
 
 - `R2_BUCKET` — R2 storage
 - `TASK_QUEUE` — Queue producer/consumer
 - `AI` — Workers AI
+- `BROWSER` — Browser Rendering (Playwright / Stagehand)
+- `ASSETS` — Static assets served from `./public`
+- `WORKER` — Self-referential service binding (name must match wrangler `"name"` field)
 - `ORCHESTRATOR` — Durable Object (`AIOrchestratorDO`)
 - `WS_SERVICES` — Durable Object (`WebSocketServiceDO`)
-- `DATABASE_URL`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` — auth/db config
-- `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET` — OAuth providers
+
+Secrets and env vars for local dev go in `.dev.vars` (see `.dev.vars.example`), NOT in `wrangler.jsonc`:
+
+- `DATABASE_URL` — PostgreSQL connection string
+- `WORKER_NAME` — must match wrangler `"name"`, used for queue dispatch routing
+- `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` — auth config
+- `SOCIAL_GOOGLE_ENABLED`, `GOOGLE_CLIENT_ID/SECRET` — Google OAuth (only active when enabled + credentials set)
+- `SOCIAL_GITHUB_ENABLED`, `GITHUB_CLIENT_ID/SECRET` — GitHub OAuth (same)
+- `JWKS_URL`, `JWKS_ISSUER`, `JWKS_AUDIENCE` — external JWT verification
+- `PASSWORD_PUBLIC_KEY`, `PASSWORD_PRIVATE_KEY` — RSA-OAEP password encryption
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` — email
 
 ## Architecture
 
@@ -43,6 +56,14 @@ src/modules/<name>/
 
 Modules are registered in `src/app.config.ts` in the `modules` array.
 
+**Important:** When a module has DB tables (`schemas/db.ts`), you must also re-export them in `src/db/schema.ts`:
+
+```ts
+export * from "../modules/<name>/schemas/db.js";
+```
+
+This is the single entry point for `drizzle-kit` (configured in `drizzle.config.ts`). The `repo:install` script does this automatically, but `scaffold:module` does NOT — you must add the line manually.
+
 ### Application Configuration (`src/app.config.ts`)
 
 The single file that defines what the application does. Machine-editable by the main app.
@@ -58,6 +79,7 @@ The single file that defines what the application does. Machine-editable by the 
   },
   features: {
     mcp: true,                // /mcp endpoint
+    mcpTools: ["tool_a", "tool_b"],  // Allowlist — only these tools exposed to orchestrator + /mcp. Omit to expose all.
     externalApi: true,        // /api/external/* routes
     chat: true,               // /chat WebSocket endpoint
     auth: true,               // /api/auth/* + login/signup pages
@@ -79,6 +101,8 @@ Every service uses `defineService()` from `@buildee/framework` with:
   - `queue` — queue worker (name, batchSize, retries)
 - `handler(ctx, input)` — receives `ServiceContext` and validated input
 - `websocket` — optional WebSocket lifecycle callbacks
+
+All scaffolded services include `exposure.mcp` by default. Visibility to the orchestrator and `/mcp` endpoint is controlled by the `features.mcpTools` allowlist in `app.config.ts`. If `mcpTools` is omitted, all MCP-capable services are exposed. If it's an array, only the listed tool names are active.
 
 ### ServiceContext
 
@@ -177,18 +201,67 @@ handler: async (ctx, input) => {
 ## Commands
 
 ```bash
+# Development
 pnpm dev                          # wrangler dev on port 5173
-pnpm run cf-typegen               # regenerate worker-configuration.d.ts
-pnpm run scaffold:module <name>   # scaffold a new module
+pnpm run cf-typegen               # regenerate worker-configuration.d.ts from wrangler.jsonc
+
+# Scaffolding
+pnpm run scaffold:module <name>   # scaffold a new module (does NOT register schema — see above)
 pnpm run scaffold:service <module> <service> [--method GET|POST|...] [--mcp] [--cron "..."] [--queue <name>] [--ws]
+
+# Module Repository
+pnpm run repo:list                # list available pre-built modules
+pnpm run repo:install <name>      # install from module repo (handles deps, app.config, AND schema barrel)
+
+# Database (Drizzle)
+pnpm run db:generate              # generate SQL migration from schema diff
+pnpm run db:migrate               # apply pending migrations
+pnpm run db:push                  # push schema directly (dev only, no migration file)
+pnpm run db:studio                # launch Drizzle Studio GUI
+pnpm run db:seed:permissions      # auto-discover permissions from services and seed to DB + create admin role
+
+# Quality
+pnpm test                         # vitest --run (single pass, no watch)
+pnpm lint                         # eslint (quiet mode)
+pnpm lint:fix                     # eslint --fix
+
+# Export
+pnpm export                       # export project via scripts/export-project.ts
 ```
 
 ## Conventions
 
 - Use `.js` extensions in all imports (TypeScript with ESM resolution)
 - Services are one-per-file in `services/` directories
-- DB schemas use Drizzle `pgTable` with UUIDs, timestamps (`created_at`, `updated_at`)
+- DB schemas use Drizzle `pgTable` with UUIDs (v7, time-ordered), timestamps (`created_at`, `updated_at`)
 - Permission strings: `module:action` format, lowercase with hyphens
 - Module/service names: lowercase with hyphens (validated by scaffold scripts)
 - Auth defaults to `true` on API routes — set `auth: false` to make public
 - Tests are colocated (e.g. `create-role.test.ts` next to `create-role.ts`)
+- Local secrets go in `.dev.vars` (Cloudflare convention), NOT `.env`
+- After adding/changing bindings in `wrangler.jsonc`, run `pnpm run cf-typegen`
+- After adding a new Durable Object class, add a migration entry in `wrangler.jsonc` under `"migrations"` with an incremented tag
+
+## Workspace Structure
+
+The `@buildee/framework` package is a local workspace dependency. It is NOT published to npm.
+
+## Utility Libraries (`src/lib/`)
+
+Available helpers — use these before writing your own:
+
+- `auth.ts` — better-auth instance factory (per-request, env-bound)
+- `auth-client.ts` — client-side auth helpers
+- `crypto.ts` — RSA-OAEP password encryption/decryption
+- `mailer.ts` — SMTP email via `worker-mailer`
+- `object-manager.ts` — R2 get/upload/delete helpers with MIME detection
+- `scraper.ts` — browser automation via Playwright + Stagehand
+- `workers-ai-client.ts` — Stagehand `LLMClient` adapter for Workers AI binding
+
+## Key Implementation Details
+
+- **UUIDs are v7** — time-ordered, generated by better-auth's `generateId` hook. Do not use v4.
+- **Zod v4 is primary** — `import { z } from "zod"` gives you Zod 4. A `zod3` alias (`npm:zod@3`) exists for better-auth adapter compatibility only.
+- **Social auth is conditional** — providers only activate when `SOCIAL_<PROVIDER>_ENABLED=true` AND credentials are set.
+- **SSR pages** — uses `hono/jsx-renderer` + `vite-ssr-components`. Pages live in `src/pages/`, static assets in `public/`.
+- **`defineModule()` metadata** — the `env` array declares required env vars (name, type, description, required). The `dependencies` array lists npm packages the module needs. Both are used by `repo:install` for validation and merging.

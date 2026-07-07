@@ -86,13 +86,11 @@ function serviceTemplate(opts: ServiceOptions): string {
       permission: "${permission}",${transport}
     }`);
 
-  // MCP exposure
-  if (opts.mcp) {
-    exposureParts.push(`    mcp: {
+  // MCP exposure (always included — visibility controlled by mcpTools allowlist in app.config.ts)
+  exposureParts.push(`    mcp: {
       name: "${snake}",
       description: "TODO: describe ${opts.serviceName} for MCP",
     }`);
-  }
 
   // Cron exposure
   if (opts.cron) {
