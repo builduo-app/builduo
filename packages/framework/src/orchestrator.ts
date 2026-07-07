@@ -121,7 +121,11 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
     if (upgradeHeader?.toLowerCase() === "websocket") {
       await this.ensureInitialized();
 
-      if (this.config.auth) {
+      // Check for user ID from header (set by worker auth middleware)
+      const headerUserId = request.headers.get("X-User-Id");
+      if (headerUserId) {
+        this.authenticatedUser = { id: headerUserId } as AuthUser;
+      } else if (this.config.auth) {
         const session = await (this.config.auth as BetterAuthAPI).getSession({
           headers: request.headers,
         });

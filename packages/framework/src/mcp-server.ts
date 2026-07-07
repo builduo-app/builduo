@@ -10,6 +10,10 @@ import type { ServiceContext, ServiceDefinition } from "./types.js";
  */
 export class McpServerAdapter {
   private server: McpServer;
+  // ponytail: per-request Hono context stashed here so tool handlers can
+  // access it. Ceiling: not safe for concurrent requests on the same
+  // adapter instance — fine for CF Workers (one request per isolate tick).
+  private _currentContext: Context | null = null;
 
   constructor(
     private registry: ModuleRegistry,
@@ -63,10 +67,9 @@ export class McpServerAdapter {
           }
 
           try {
-            // Use the extra.request context to build a ServiceContext
-            // The actual Hono context is captured via the transport's handleRequest
             const ctx = this.createContext(
-              (extra as unknown as { _honoContext?: Context })._honoContext ??
+              this._currentContext ??
+                (extra as unknown as { _honoContext?: Context })._honoContext ??
                 ({} as Context),
             );
             const result = await service.handler(ctx, parseResult.data);
@@ -106,10 +109,15 @@ export class McpServerAdapter {
    * and delegates request handling to the transport.
    */
   async handleRequest(c: Context): Promise<Response> {
-    const transport = new StreamableHTTPTransport({ sessionIdGenerator: () => crypto.randomUUID() });
-    await this.server.connect(transport);
+    this._currentContext = c;
+    try {
+      const transport = new StreamableHTTPTransport({ sessionIdGenerator: () => crypto.randomUUID() });
+      await this.server.connect(transport);
 
-    const response = await transport.handleRequest(c);
-    return response ?? new Response("No response from MCP transport", { status: 500 });
+      const response = await transport.handleRequest(c);
+      return response ?? new Response("No response from MCP transport", { status: 500 });
+    } finally {
+      this._currentContext = null;
+    }
   }
 }

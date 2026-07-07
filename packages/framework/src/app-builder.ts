@@ -228,9 +228,52 @@ export class AppBuilder {
       return createServiceContext(env, execCtx, { db: cachedDb, user, request: c.req.raw, dataScope });
     }
 
+    // ── Shadow-user upsert for JWKS-authenticated requests ──────
+    // ponytail: ensures FK constraints hold when Builduo calls child
+    // apps via JWKS. Uses raw SQL because the framework doesn't import
+    // project-level schema objects. Ceiling: assumes better-auth's
+    // "users" table with (id, name, email) — if a project renames it,
+    // this needs a config option.
+
+    async function ensureShadowUser(user: AuthUser, db: DrizzleClient): Promise<void> {
+      console.log('shadowing')
+      try {
+        const { sql } = await import("drizzle-orm");
+        await db.execute(sql`
+          INSERT INTO users (id, name, email, email_verified, created_at, updated_at)
+          VALUES (
+            ${user.id},
+            ${user.name || "External User"},
+            ${user.email || `${user.id}@jwks.external`},
+            false,
+            NOW(),
+            NOW()
+          )
+          ON CONFLICT (id) DO NOTHING
+        `);
+      } catch (e) {
+        console.warn("[framework] shadow-user upsert failed:", e);
+      }
+    }
+
+    const authWithShadowUser: MiddlewareHandler = async (c, next) => {
+      // Run the real auth middleware first
+      let authDone = false;
+      await authMiddleware.middleware()(c, async () => { authDone = true; });
+      if (!authDone) return; // auth rejected (401 response already set)
+
+      // If JWKS-authenticated, ensure user row exists in the DB
+      const authedUser = AuthMiddleware.getUserFromContext(c);
+      if (authedUser?.authSource === "jwks" && cachedDb) {
+        await ensureShadowUser(authedUser, cachedDb);
+      }
+
+      await next();
+    };
+
     // ── Exposure Layers ───────────────────────────────────────────
 
-    const apiRouter = new ApiRouter(registry, authMiddleware.middleware(), rbacMiddleware, {
+    const apiRouter = new ApiRouter(registry, authWithShadowUser, rbacMiddleware, {
       hiddenModules: features.externalApi ? ["external"] : [],
     });
     const mcpAdapter = new McpServerAdapter(registry, contextFromHono);
@@ -396,7 +439,27 @@ export class AppBuilder {
           });
         }
 
-        return jwksAuth.middleware()(c, next);
+        return jwksAuth.middleware()(c, async () => {
+          // Synthesize AuthUser from JWKS claims so ctx.user is populated
+          const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+          if (claims) {
+            const jwksUser: AuthUser = {
+              id: claims.sub,
+              email: (claims.email as string) || "",
+              name: (claims.name as string) || undefined,
+              authSource: "jwks",
+              jwksPermissions: claims.permissions ?? [],
+              projectId: claims.projectId,
+              jwksClaims: claims,
+            };
+            (c as any).set("authUser", jwksUser);
+
+            if (cachedDb) {
+              await ensureShadowUser(jwksUser, cachedDb);
+            }
+          }
+          await next();
+        });
       });
     }
 
@@ -416,10 +479,50 @@ export class AppBuilder {
     // ── MCP Endpoint ──────────────────────────────────────────────
 
     if (features.mcp && createAuth) {
-      app.all("/mcp", mcpBearerAuth(async (env, headers) => {
-        const auth = createAuth(env);
-        return auth.api.getSession({ headers }) as any;
-      }), (c) => mcpAdapter.handleRequest(c));
+      app.all("/mcp", async (c, next) => {
+        // Try session auth first (standard MCP OAuth flow)
+        const auth = createAuth(c.env);
+        const session = await auth.api.getSession({ headers: c.req.raw.headers });
+
+        if (session?.user) {
+          (c as any).set("authUser", { ...session.user, authSource: "session" });
+          return next();
+        }
+
+        // Fall back to JWKS Bearer token (Builduo calling MCP)
+        const authHeader = c.req.header("Authorization");
+        const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+        if (token && authMiddleware["jwksClient"]) {
+          try {
+            const claims = await authMiddleware["jwksClient"].verify(token);
+            const jwksUser: AuthUser = {
+              id: claims.sub,
+              email: (claims.email as string) || "",
+              name: (claims.name as string) || undefined,
+              authSource: "jwks",
+              jwksPermissions: claims.permissions ?? [],
+              projectId: claims.projectId,
+              jwksClaims: claims,
+            };
+            (c as any).set("authUser", jwksUser);
+
+            if (cachedDb) {
+              await ensureShadowUser(jwksUser, cachedDb);
+            }
+
+            return next();
+          } catch {
+            // JWKS verification failed — fall through to 401
+          }
+        }
+
+        const resourceMetadataUrl = `${new URL(c.req.url).origin}/.well-known/oauth-protected-resource`;
+        c.header("WWW-Authenticate", `Bearer resource_metadata="${resourceMetadataUrl}"`);
+        return c.json(
+          { error: "invalid_token", error_description: "Authorization required" },
+          401,
+        );
+      }, (c) => mcpAdapter.handleRequest(c));
     }
 
     // ── AI Orchestrator Chat ──────────────────────────────────────
@@ -447,6 +550,12 @@ export class AppBuilder {
         // Build a service context with the user from the tool call
         const user: AuthUser | undefined = body.userId ? { id: body.userId } as AuthUser : undefined;
         const db = (env as any).DATABASE_URL ? createDrizzleClient(env as any) : null;
+
+        // Shadow-user upsert for tool execution (user may come from JWKS-authed chat session)
+        if (user && db) {
+          await ensureShadowUser(user as AuthUser, db);
+        }
+
         const serviceCtx = createServiceContext(env, execCtx, { db, user });
 
         const mcpServices = registry.getMcpServices();
@@ -477,7 +586,7 @@ export class AppBuilder {
       });
 
       // Retrieve conversation history for the authenticated user
-      app.get("/chat/history", authMiddleware.middleware(), async (c) => {
+      app.get("/chat/history", authWithShadowUser, async (c) => {
         const env = c.env as CloudflareBindings;
         const user = AuthMiddleware.getUserFromContext(c);
         const userId = user?.id ?? "default";
@@ -490,7 +599,7 @@ export class AppBuilder {
         }));
       });
 
-      app.all("/chat", authMiddleware.middleware(), async (c) => {
+      app.all("/chat", authWithShadowUser, async (c) => {
         const env = c.env as CloudflareBindings;
         const user = AuthMiddleware.getUserFromContext(c);
         const userId = user?.id ?? "default";
@@ -514,7 +623,13 @@ export class AppBuilder {
           }),
         }));
 
-        return stub.fetch(c.req.raw);
+        // Forward request to DO with X-User-Id header so the DO knows
+        // who the caller is (the DO can't re-run JWKS verification)
+        const doRequest = new Request(c.req.raw.url, c.req.raw);
+        if (user?.id) {
+          doRequest.headers.set("X-User-Id", user.id);
+        }
+        return stub.fetch(doRequest);
       });
     }
 
