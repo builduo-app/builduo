@@ -246,7 +246,6 @@ export class AppBuilder {
     // this needs a config option.
 
     async function ensureShadowUser(user: AuthUser, db: DrizzleClient): Promise<void> {
-      console.log('shadowing')
       try {
         const { sql } = await import("drizzle-orm");
         await db.execute(sql`

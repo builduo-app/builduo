@@ -22,9 +22,8 @@ export const updateOrchestratorConfig = defineService({
       tags: ["external-orchestrator"],
     },
   },
-  handler: async (ctx) => {
+  handler: async (ctx, input) => {
     const env = ctx.env as unknown as { ORCHESTRATOR: DurableObjectNamespace; [k: string]: unknown };
-    const input = ctx.input;
 
     const configId = env.ORCHESTRATOR.idFromName("__dynamic_config__");
     const configDO = env.ORCHESTRATOR.get(configId);
