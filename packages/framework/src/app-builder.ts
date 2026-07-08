@@ -618,19 +618,36 @@ export class AppBuilder {
         const id = env.ORCHESTRATOR.idFromName(userId);
         const stub = env.ORCHESTRATOR.get(id);
 
-        // Configure the DO on first use (per-instance, tracked by DO itself)
+        // Read dynamic config overrides (pushed by builduo at runtime)
+        const configDOId = env.ORCHESTRATOR.idFromName("__dynamic_config__");
+        const configDO = env.ORCHESTRATOR.get(configDOId);
+        let dynamicConfig: { systemPrompt?: string; enabledTools?: string[] | null } = {};
+        try {
+          const res = await configDO.fetch(new Request("https://orchestrator/dynamic-config"));
+          if (res.ok) {
+            const data = await res.json() as { dynamicConfig?: typeof dynamicConfig };
+            if (data.dynamicConfig) dynamicConfig = data.dynamicConfig;
+          }
+        } catch { /* fallback to static config */ }
+
+        // Configure the DO — merge dynamic overrides over static config
         const tools = buildToolDefinitions(getActiveMcpServices());
+        const configPayload: Record<string, unknown> = {
+          tools,
+          config: {
+            systemPrompt: dynamicConfig.systemPrompt ?? orchestrator.systemPrompt,
+            model: orchestrator.model,
+            maxToolRounds: orchestrator.maxToolRounds,
+          },
+        };
+        if (dynamicConfig.enabledTools !== undefined) {
+          configPayload.enabledTools = dynamicConfig.enabledTools;
+        }
+
         await stub.fetch(new Request("https://orchestrator/configure", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            tools,
-            config: {
-              systemPrompt: orchestrator.systemPrompt,
-              model: orchestrator.model,
-              maxToolRounds: orchestrator.maxToolRounds,
-            },
-          }),
+          body: JSON.stringify(configPayload),
         }));
 
         // Forward request to DO with X-User-Id header so the DO knows

@@ -34,6 +34,9 @@ import { listTables } from "./services/list-tables.js";
 import { getAuthSettings } from "./services/get-auth-settings.js";
 import { updateAuthSettings } from "./services/update-auth-settings.js";
 
+// ── Orchestrator Config ─────────────────────────────────────────────
+import { updateOrchestratorConfig } from "./services/update-orchestrator-config.js";
+
 export default defineModule({
   name: "external",
   description: "External API for the main app — JWKS-authenticated CRUD for users, roles, permissions, and database rows",
@@ -51,5 +54,7 @@ export default defineModule({
     queryRows, insertRow, updateRow, deleteRow, listTables,
     // Auth Settings
     getAuthSettings, updateAuthSettings,
+    // Orchestrator Config
+    updateOrchestratorConfig,
   ],
 });

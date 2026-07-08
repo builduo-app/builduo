@@ -117,6 +117,16 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
       return this.handleGetHistory();
     }
 
+    // Dynamic config storage (used by __dynamic_config__ DO instance)
+    if (url.pathname.endsWith("/dynamic-config")) {
+      if (request.method === "GET") {
+        return this.handleGetDynamicConfig();
+      }
+      if (request.method === "PUT") {
+        return this.handleSetDynamicConfig(request);
+      }
+    }
+
     const upgradeHeader = request.headers.get("Upgrade");
     if (upgradeHeader?.toLowerCase() === "websocket") {
       await this.ensureInitialized();
@@ -153,11 +163,21 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
       const body = (await request.json()) as {
         tools?: AIToolDefinition[];
         config?: OrchestratorConfig;
+        enabledTools?: string[] | null;
       };
 
       if (body.tools) {
         this.toolDefinitions = body.tools;
         await this.ctx.storage.put("toolDefinitions", body.tools);
+      }
+
+      // Store enabledTools filter (used by callWorkersAI to restrict tool access)
+      if (body.enabledTools !== undefined) {
+        if (body.enabledTools === null) {
+          await this.ctx.storage.delete("enabledTools");
+        } else {
+          await this.ctx.storage.put("enabledTools", body.enabledTools);
+        }
       }
 
       if (body.config) {
@@ -170,6 +190,25 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
       return Response.json({ ok: true });
     } catch {
       return Response.json({ error: "Invalid configuration" }, { status: 400 });
+    }
+  }
+
+  // ── Dynamic Config (shared config DO instance) ────────────────────
+
+  private async handleGetDynamicConfig(): Promise<Response> {
+    const config = await this.ctx.storage.get<Record<string, unknown>>("dynamicConfig");
+    return Response.json({ dynamicConfig: config ?? {} });
+  }
+
+  private async handleSetDynamicConfig(request: Request): Promise<Response> {
+    try {
+      const body = await request.json() as Record<string, unknown>;
+      const existing = (await this.ctx.storage.get<Record<string, unknown>>("dynamicConfig")) ?? {};
+      const merged = { ...existing, ...body };
+      await this.ctx.storage.put("dynamicConfig", merged);
+      return Response.json({ ok: true, dynamicConfig: merged });
+    } catch {
+      return Response.json({ error: "Invalid payload" }, { status: 400 });
     }
   }
 
@@ -377,9 +416,16 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
   ): Promise<{ content: string; toolCalls?: ToolCall[] }> {
     const aiParams: Record<string, unknown> = { messages };
 
-    if (this.toolDefinitions.length > 0) {
+    // Filter tools by dynamic enabledTools allowlist if set
+    let activeTools = this.toolDefinitions;
+    const enabledTools = await this.ctx.storage.get<string[]>("enabledTools");
+    if (enabledTools && enabledTools.length > 0) {
+      activeTools = activeTools.filter((td) => enabledTools.includes(td.function.name));
+    }
+
+    if (activeTools.length > 0) {
       // Use OpenAI-style tool format for models like kimi that expect it
-      aiParams.tools = this.toolDefinitions.map((td) => ({
+      aiParams.tools = activeTools.map((td) => ({
         type: "function",
         function: {
           name: td.function.name,
