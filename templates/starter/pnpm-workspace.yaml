@@ -1,2 +1,3 @@
 packages:
   - "../v2-projects/packages/*"
+  - "project"

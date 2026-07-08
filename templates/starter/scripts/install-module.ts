@@ -33,7 +33,7 @@ const MODULES_DIR = join(ROOT, "src", "modules");
 const CONFIG_FILE = join(ROOT, "src", "app.config.ts");
 const SCHEMA_BARREL = join(ROOT, "src", "db", "schema.ts");
 const PACKAGE_JSON = join(ROOT, "package.json");
-const DEFAULT_REPO = join(ROOT, '..', '..', "module-repo");
+const DEFAULT_REPO = join(ROOT, '..', "module-repo");
 
 // ── Logging ─────────────────────────────────────────────────────────
 
