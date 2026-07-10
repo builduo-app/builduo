@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { MiddlewareHandler, Context } from "hono";
@@ -247,7 +248,6 @@ export class AppBuilder {
 
     async function ensureShadowUser(user: AuthUser, db: DrizzleClient): Promise<void> {
       try {
-        const { sql } = await import("drizzle-orm");
         await db.execute(sql`
           INSERT INTO users (id, name, email, email_verified, created_at, updated_at)
           VALUES (
@@ -649,13 +649,18 @@ export class AppBuilder {
           body: JSON.stringify(configPayload),
         }));
 
-        // Forward request to DO with X-User-Id header so the DO knows
-        // who the caller is (the DO can't re-run JWKS verification)
-        const doRequest = new Request(c.req.raw.url, c.req.raw);
+        // Pass userId via configure — WebSocket upgrades may not forward
+        // custom headers reliably in Cloudflare DOs
         if (user?.id) {
-          doRequest.headers.set("X-User-Id", user.id);
+          await stub.fetch(new Request("https://orchestrator/set-user", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userId: user.id }),
+          }));
         }
-        return stub.fetch(doRequest);
+
+        // Forward request to DO
+        return stub.fetch(c.req.raw);
       });
     }
 

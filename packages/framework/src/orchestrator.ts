@@ -107,6 +107,19 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
       return this.handleConfigure(request);
     }
 
+    // Set the authenticated user from the worker (called before WebSocket upgrade)
+    if (request.method === "POST" && url.pathname.endsWith("/set-user")) {
+      try {
+        const body = (await request.json()) as { userId?: string };
+        if (body.userId) {
+          this.authenticatedUser = { id: body.userId } as AuthUser;
+        }
+        return Response.json({ ok: true });
+      } catch {
+        return Response.json({ error: "Invalid body" }, { status: 400 });
+      }
+    }
+
     // HTTP-based chat endpoint for synchronous request/response (e.g. Telegram)
     if (request.method === "POST" && url.pathname.endsWith("/chat")) {
       return this.handleHttpChat(request);
