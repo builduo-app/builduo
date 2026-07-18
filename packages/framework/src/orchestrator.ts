@@ -113,6 +113,7 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
         const body = (await request.json()) as { userId?: string };
         if (body.userId) {
           this.authenticatedUser = { id: body.userId } as AuthUser;
+          await this.ctx.storage.put("authenticatedUserId", body.userId);
         }
         return Response.json({ ok: true });
       } catch {
@@ -306,6 +307,14 @@ export class AIOrchestratorDO extends DurableObject<CloudflareBindings> {
 
     const storedConfig = await this.ctx.storage.get<OrchestratorConfig>("config");
     if (storedConfig) this.config = storedConfig;
+
+    // Restore authenticated user from storage (survives DO hibernation)
+    if (!this.authenticatedUser) {
+      const storedUserId = await this.ctx.storage.get<string>("authenticatedUserId");
+      if (storedUserId) {
+        this.authenticatedUser = { id: storedUserId } as AuthUser;
+      }
+    }
 
     this.initialized = true;
   }
