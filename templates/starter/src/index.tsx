@@ -9,6 +9,7 @@
  */
 
 import { AppBuilder } from "@buildee/framework";
+import { routeAgentRequest } from "agents";
 import { renderer } from "./renderer";
 import appConfig from "./app.config.js";
 import { createAuth, getEnabledProviders } from "./lib/auth.js";
@@ -77,9 +78,16 @@ app.get("/", (c) => c.render(<h1>Hello!</h1>));
 // ── Worker Exports ──────────────────────────────────────────────────
 
 export default {
-  fetch: app.fetch,
+  async fetch(request: Request, env: CloudflareBindings, ctx: ExecutionContext) {
+    // Agent routing handles /agents/OrchestratorAgent/{userId} WebSocket connections
+    const agentResponse = await routeAgentRequest(request, env);
+    if (agentResponse) return agentResponse;
+
+    // Everything else goes through Hono
+    return app.fetch(request, env, ctx);
+  },
   scheduled,
   queue,
 };
 
-export { AIOrchestratorDO, WebSocketServiceDO } from "@buildee/framework/cloudflare";
+export { OrchestratorAgent, WebSocketServiceDO } from "@buildee/framework/cloudflare";

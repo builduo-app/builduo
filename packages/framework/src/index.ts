@@ -49,8 +49,9 @@ export { TransportLayer } from "./transport.js";
 export type { TransportLayerOptions } from "./transport.js";
 
 // AI Orchestrator helpers (no cloudflare:workers dependency)
-export { buildToolDefinitions, conversationToAIMessages, executeToolCall, parseToolArguments } from "./orchestrator-helpers.js";
-export type { ConversationMessage, ToolCall, ToolResult, AIToolDefinition, OrchestratorConfig } from "./orchestrator-helpers.js";
+export { buildToolDefinitions } from "./orchestrator-helpers.js";
+export type { AIToolDefinition } from "./orchestrator-helpers.js";
+export type { OrchestratorAgentConfig } from "./orchestrator-agent.js";
 
 // Database Layer
 export { createDrizzleClient, aggregateSchemas } from "./database.js";

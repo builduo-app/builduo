@@ -23,10 +23,13 @@
   "dependencies": {
     "@browserbasehq/stagehand": "2.5",
     "@buildee/framework": "workspace:*",
+    "@cloudflare/ai-chat": "^0.2.6",
     "@cloudflare/playwright": "^1.3.0",
     "@hono/mcp": "^0.2.5",
     "@hono/zod-openapi": "^1.3.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "agents": "^0.8.7",
+    "ai": "^6.0.141",
     "better-auth": "^1.6.9",
     "drizzle-orm": "^0.45.2",
     "googleapis": "^144.0.0",
@@ -35,6 +38,7 @@
     "jsonc-parser": "^3.3.1",
     "postgres": "^3.4.9",
     "worker-mailer": "^1.2.1",
+    "workers-ai-provider": "^3.1.8",
     "zod": "^4.3.6",
     "zod-to-json-schema": "^3.25.2",
     "zod3": "npm:zod@3"

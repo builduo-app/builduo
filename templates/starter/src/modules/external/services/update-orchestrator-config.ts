@@ -3,8 +3,13 @@ import { defineService } from "@buildee/framework";
 
 /**
  * Accepts dynamic orchestrator config pushes from builduo.
- * Stores in the shared __dynamic_config__ DO instance so all user
- * sessions pick up the new config on their next message.
+ *
+ * Writes config to the __dynamic_config__ agent instance. The worker's
+ * /agents/configure/:userId endpoint reads this before pushing config
+ * to user agent instances.
+ *
+ * ponytail: shared config via a well-known DO instance. Upgrade path:
+ * use a KV namespace or D1 if config needs to fan out to many agents instantly.
  */
 export const updateOrchestratorConfig = defineService({
   inputSchema: z.object({
@@ -25,22 +30,15 @@ export const updateOrchestratorConfig = defineService({
   handler: async (ctx, input) => {
     const env = ctx.env as unknown as { ORCHESTRATOR: DurableObjectNamespace; [k: string]: unknown };
 
+    // Write to the shared config instance via RPC
     const configId = env.ORCHESTRATOR.idFromName("__dynamic_config__");
-    const configDO = env.ORCHESTRATOR.get(configId);
+    const stub = env.ORCHESTRATOR.get(configId) as any;
 
-    const payload: Record<string, unknown> = {};
-    if (input.systemPrompt !== undefined) payload.systemPrompt = input.systemPrompt;
-    if (input.enabledTools !== undefined) payload.enabledTools = input.enabledTools;
+    const update: Record<string, unknown> = {};
+    if (input.systemPrompt !== undefined) update.systemPrompt = input.systemPrompt;
+    if (input.enabledTools !== undefined) update.enabledTools = input.enabledTools;
 
-    const res = await configDO.fetch(new Request("https://orchestrator/dynamic-config", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }));
-
-    if (!res.ok) {
-      throw new Error("Failed to update dynamic config");
-    }
+    await stub.updateConfig(update);
 
     return { ok: true };
   },

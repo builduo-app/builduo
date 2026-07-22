@@ -13,7 +13,7 @@
     "bindings": [
       {
         "name": "ORCHESTRATOR",
-        "class_name": "AIOrchestratorDO",
+        "class_name": "OrchestratorAgent",
       },
       {
         "name": "WS_SERVICES",
@@ -53,11 +53,11 @@
   "migrations": [
     {
       "tag": "v1",
-      "new_classes": ["AIOrchestratorDO"],
+      "new_classes": ["WebSocketServiceDO"],
     },
     {
       "tag": "v2",
-      "new_classes": ["WebSocketServiceDO"],
+      "new_sqlite_classes": ["OrchestratorAgent"],
     },
   ],
 }

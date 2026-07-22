@@ -6,7 +6,9 @@
  * not in plain Node/vitest environments.
  *
  * Usage in your worker entry point:
- *   import { AIOrchestratorDO, WebSocketServiceDO } from "@buildee/framework/cloudflare";
+ *   import { OrchestratorAgent, WebSocketServiceDO } from "@buildee/framework/cloudflare";
  */
-export { AIOrchestratorDO } from "./orchestrator.js";
+export { OrchestratorAgent } from "./orchestrator-agent.js";
+export type { OrchestratorAgentConfig } from "./orchestrator-agent.js";
+
 export { WebSocketServiceDO } from "./ws-service-do.js";
