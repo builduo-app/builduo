@@ -266,18 +266,14 @@ export class AppBuilder {
     }
 
     const authWithShadowUser: MiddlewareHandler = async (c, next) => {
-      // Run the real auth middleware first
-      let authDone = false;
-      await authMiddleware.middleware()(c, async () => { authDone = true; });
-      if (!authDone) return; // auth rejected (401 response already set)
-
-      // If JWKS-authenticated, ensure user row exists in the DB
-      const authedUser = AuthMiddleware.getUserFromContext(c);
-      if (authedUser?.authSource === "jwks" && cachedDb) {
-        await ensureShadowUser(authedUser, cachedDb);
-      }
-
-      await next();
+      return authMiddleware.middleware()(c, async () => {
+        // If JWKS-authenticated, ensure user row exists in the DB
+        const authedUser = AuthMiddleware.getUserFromContext(c);
+        if (authedUser?.authSource === "jwks" && cachedDb) {
+          await ensureShadowUser(authedUser, cachedDb);
+        }
+        return next();
+      });
     };
 
     // ── Exposure Layers ───────────────────────────────────────────

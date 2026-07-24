@@ -34,8 +34,6 @@
         "queue": "buildee-tasks",
       },
     ],
-    // ponytail: consumers block enables direct queue consumption in regular Worker mode.
-    // In WfP mode the queue-consumer worker handles this — harmless to declare here.
     "consumers": [
       {
         "queue": "buildee-tasks",
@@ -47,7 +45,6 @@
     ],
   },
   "triggers": {
-    "crons": ["*/5 * * * *"],
   },
   "browser": {
     "binding": "BROWSER",
