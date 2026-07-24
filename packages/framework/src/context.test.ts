@@ -95,7 +95,7 @@ describe("createServiceContext", () => {
       );
     });
 
-    it("throws when WORKER_NAME is not set", async () => {
+    it("sends envelope without scriptName when WORKER_NAME is not set (standalone mode)", async () => {
       const sendFn = vi.fn().mockResolvedValue(undefined);
       const env = {
         R2_BUCKET: { put: vi.fn() } as unknown as R2Bucket,
@@ -104,9 +104,13 @@ describe("createServiceContext", () => {
       } as unknown as CloudflareBindings;
       const ctx = createServiceContext(env, makeExecCtx());
 
-      await expect(ctx.enqueue("task-queue", { x: 1 })).rejects.toThrow(
-        "WORKER_NAME environment variable is required",
-      );
+      await ctx.enqueue("task-queue", { x: 1 });
+
+      expect(sendFn).toHaveBeenCalledOnce();
+      expect(sendFn).toHaveBeenCalledWith({
+        handler: "task-queue",
+        payload: { x: 1 },
+      });
     });
 
     it("propagates errors from queue.send()", async () => {

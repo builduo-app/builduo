@@ -1,13 +1,16 @@
 import type { ServiceContext } from "./types.js";
 
 /**
- * The message envelope sent to the queue. The queue-consumer router
- * uses `scriptName` and `handler` to dispatch back to the correct
- * user Worker in the dispatch namespace.
+ * The message envelope sent to the queue when running in Workers for Platforms mode.
+ * The queue-consumer router uses `scriptName` and `handler` to dispatch back to the
+ * correct user Worker in the dispatch namespace.
+ *
+ * In standalone (regular Worker) mode, messages are sent without `scriptName`
+ * since the worker consumes its own queue directly.
  */
 export interface QueueEnvelope<T = unknown> {
-  /** The script name of this user Worker in the dispatch namespace */
-  scriptName: string;
+  /** The script name of this user Worker in the dispatch namespace (WfP mode only) */
+  scriptName?: string;
   /** The queue binding name — used to route to the correct service handler */
   handler: string;
   /** The actual service payload */
@@ -45,20 +48,15 @@ export function createServiceContext(
         );
       }
 
-      // Resolve the worker's script name from the WORKER_NAME env var.
-      // This is required for the queue-consumer router to dispatch back.
+      // ponytail: dual-mode queue dispatch. If WORKER_NAME is set we're in a WfP
+      // dispatch namespace and need the envelope for the queue-consumer trampoline.
+      // Otherwise we're a standalone worker consuming our own queue — no scriptName needed.
       const scriptName = (env as Record<string, unknown>)["WORKER_NAME"] as
         | string
         | undefined;
-      if (!scriptName) {
-        throw new Error(
-          'WORKER_NAME environment variable is required for queue dispatch. ' +
-          'Set it to this worker\'s script name in the dispatch namespace.',
-        );
-      }
 
       const envelope: QueueEnvelope<T> = {
-        scriptName,
+        ...(scriptName ? { scriptName } : {}),
         handler: queueName,
         payload,
       };

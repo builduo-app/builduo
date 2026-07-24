@@ -19,34 +19,52 @@ export class QueueWorker {
 
   /**
    * Handle a batch of queue messages (direct consumer mode).
-   * Looks up the service registered for the batch's queue name
-   * and invokes its handler for each message individually.
+   *
+   * Supports two message shapes:
+   * - Envelope from ctx.enqueue(): `{ handler, payload, scriptName? }`
+   *   Routes by `handler` field to the matching service.
+   * - Raw payload (no envelope): routes by `batch.queue` name.
+   *
+   * ponytail: envelope detection is a simple duck-type check on `handler` + `payload` keys.
    */
   async handleQueue(
     batch: MessageBatch,
     env: CloudflareBindings,
     ctx: ExecutionContext,
   ): Promise<void> {
-    const queueName = batch.queue;
     const services = this.registry.getQueueServices();
-    const service = services.find((s) => s.exposure.queue?.name === queueName);
-
-    if (!service) {
-      console.error(
-        `[QueueWorker] No service registered for queue "${queueName}" at ${new Date().toISOString()}`,
-      );
-      return;
-    }
-
-    const serviceName =
-      service.exposure.queue?.name
-      ?? service.exposure.mcp?.name
-      ?? "unknown";
 
     for (const message of batch.messages) {
+      const body = message.body as Record<string, unknown> | undefined;
+
+      // Detect envelope shape: { handler: string, payload: unknown }
+      const isEnvelope =
+        body !== null &&
+        typeof body === "object" &&
+        typeof (body as any).handler === "string" &&
+        "payload" in (body as any);
+
+      const queueName = isEnvelope ? (body as any).handler as string : batch.queue;
+      const payload = isEnvelope ? (body as any).payload : body;
+
+      const service = services.find((s) => s.exposure.queue?.name === queueName);
+
+      if (!service) {
+        console.error(
+          `[QueueWorker] No service registered for queue "${queueName}" at ${new Date().toISOString()}`,
+        );
+        message.ack(); // ack to avoid infinite retry on misconfigured messages
+        continue;
+      }
+
+      const serviceName =
+        service.exposure.queue?.name
+        ?? service.exposure.mcp?.name
+        ?? "unknown";
+
       try {
         const serviceCtx = this.createContext(env, ctx);
-        await service.handler(serviceCtx, message.body);
+        await service.handler(serviceCtx, payload);
         message.ack();
       } catch (err) {
         const errorMessage =
