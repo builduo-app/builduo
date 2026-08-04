@@ -11,6 +11,9 @@ export type TransportType = "http" | "websocket";
 /** HTTP methods for API endpoints */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/** Content type for API request bodies */
+export type ApiContentType = "json" | "multipart";
+
 // ── Service Exposure (the "decorator") ──────────────────────────────
 
 /** Service exposure configuration */
@@ -24,6 +27,8 @@ export interface ServiceExposure {
     transport?: TransportType; // defaults to "http"
     auth?: boolean; // defaults to true
     permission?: string; // e.g. "tasks:create"
+    /** Body content type — defaults to "json". Use "multipart" for file uploads. */
+    contentType?: ApiContentType;
   };
   /** Expose as MCP tool */
   mcp?: {

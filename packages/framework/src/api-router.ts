@@ -1,7 +1,7 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { MiddlewareHandler } from "hono";
 import type { ModuleRegistry } from "./registry.js";
-import type { ServiceDefinition, ServiceContext, HttpMethod } from "./types.js";
+import type { ServiceDefinition, ServiceContext, HttpMethod, ApiContentType } from "./types.js";
 import { ServiceError } from "./types.js";
 import { isValidPermission } from "./rbac.js";
 import type { RbacMiddleware } from "./rbac.js";
@@ -93,6 +93,7 @@ export class ApiRouter {
     }
 
     const isBodyMethod = ["post", "put", "patch"].includes(method);
+    const isMultipart = api.contentType === "multipart";
 
     // Extract path parameter names from the route path (e.g. "{user_id}" → "user_id")
     const pathParamNames = (api.path.match(/\{(\w+)\}/g) || []).map((p) =>
@@ -124,14 +125,23 @@ export class ApiRouter {
       ...(middleware.length > 0 ? { middleware } : {}),
       request: isBodyMethod
         ? {
-            body: {
-              content: {
-                "application/json": {
-                  schema: service.inputSchema,
+            body: isMultipart
+              ? {
+                  content: {
+                    "multipart/form-data": {
+                      schema: service.inputSchema,
+                    },
+                  },
+                  required: true,
+                }
+              : {
+                  content: {
+                    "application/json": {
+                      schema: service.inputSchema,
+                    },
+                  },
+                  required: true,
                 },
-              },
-              required: true,
-            },
             ...(hasPathParams
               ? { params: z.object(paramsShape) }
               : {}),
@@ -218,11 +228,37 @@ export class ApiRouter {
     app.openapi(route, async (c) => {
       let input: Record<string, unknown>;
       if (isBodyMethod) {
-        const body = c.req.valid("json" as never) as Record<string, unknown>;
-        const params = hasPathParams
-          ? (c.req.valid("param" as never) as Record<string, unknown>)
-          : {};
-        input = { ...body, ...params };
+        if (isMultipart) {
+          // ponytail: Hono's parseBody with { all: true } handles repeated field names as arrays.
+          // File fields arrive as native File objects; text fields as strings.
+          const parsed = await c.req.parseBody({ all: true });
+          const params = hasPathParams
+            ? (c.req.valid("param" as never) as Record<string, unknown>)
+            : {};
+          input = { ...parsed, ...params };
+
+          // Validate non-file fields via the service's inputSchema.
+          // File instances pass through — they're validated by the zFile() helper schema.
+          const validated = service.inputSchema.safeParse(input);
+          if (!validated.success) {
+            const details = validated.error.issues.map((issue: any) => ({
+              field: issue.path.join("."),
+              message: issue.message,
+              code: issue.code,
+            }));
+            return c.json(
+              { error: "VALIDATION_ERROR", message: "Validation failed", details },
+              400,
+            );
+          }
+          input = validated.data as Record<string, unknown>;
+        } else {
+          const body = c.req.valid("json" as never) as Record<string, unknown>;
+          const params = hasPathParams
+            ? (c.req.valid("param" as never) as Record<string, unknown>)
+            : {};
+          input = { ...body, ...params };
+        }
       } else {
         const query = hasQueryParams
           ? (c.req.valid("query" as never) as Record<string, unknown>)
@@ -286,11 +322,17 @@ export class ApiRouter {
     }
 
     const isBodyMethod = ["post", "put", "patch"].includes(method);
+    const isMultipart = api.contentType === "multipart";
 
     const handler = async (c: any) => {
       let input: Record<string, unknown>;
       if (isBodyMethod) {
-        input = { ...(await c.req.json()), ...c.req.param() };
+        if (isMultipart) {
+          const parsed = await c.req.parseBody({ all: true });
+          input = { ...parsed, ...c.req.param() };
+        } else {
+          input = { ...(await c.req.json()), ...c.req.param() };
+        }
       } else {
         input = { ...c.req.query(), ...c.req.param() };
       }

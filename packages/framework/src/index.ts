@@ -5,6 +5,7 @@ import type { ModuleConfig, ServiceDefinition } from "./types.js";
 export type {
   TransportType,
   HttpMethod,
+  ApiContentType,
   ServiceExposure,
   ServiceContext,
   ServiceDefinition,
@@ -43,6 +44,10 @@ export type { AuthUser, AuthSession, BetterAuthAPI, AuthSource, DualAuthJwksConf
 // RBAC Middleware
 export { RbacMiddleware, isValidPermission, hasPermission, resolveDataScope } from "./rbac.js";
 export type { PermissionResolver, DataScope, ResolvedPermission } from "./rbac.js";
+
+// File upload Zod helper
+export { zFile } from "./zod-file.js";
+export type { ZFileOptions } from "./zod-file.js";
 
 // Transport Layer
 export { TransportLayer } from "./transport.js";
