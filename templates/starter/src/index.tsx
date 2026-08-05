@@ -82,9 +82,25 @@ export default {
     const url = new URL(request.url);
     const match = url.pathname.match(/^\/agents\/OrchestratorAgent\/([^/]+)/);
     if (match) {
+      // CORS preflight for cross-origin agent requests (e.g. /get-messages)
+      if (request.method === "OPTIONS") {
+        return new Response(null, {
+          headers: {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization",
+          },
+        });
+      }
+
       const { getAgentByName } = await import("agents");
       const agent = await getAgentByName(env.ORCHESTRATOR as any, decodeURIComponent(match[1]));
-      return agent.fetch(request);
+      const response = await agent.fetch(request);
+
+      // Add CORS headers to the response
+      const corsResponse = new Response(response.body, response);
+      corsResponse.headers.set("Access-Control-Allow-Origin", "*");
+      return corsResponse;
     }
 
     // Everything else goes through Hono
