@@ -39,7 +39,7 @@ interface ToolExecuteResponse {
 
 // ── Constants ───────────────────────────────────────────────────────
 
-const DEFAULT_MODEL = "@cf/moonshotai/kimi-k2.6";
+const DEFAULT_MODEL = "@cf/nvidia/nemotron-3-120b-a12b";
 const DEFAULT_SYSTEM_PROMPT =
   "You are a helpful AI assistant. You have access to tools that can help you accomplish tasks. Use them when appropriate to fulfill user requests.";
 const DEFAULT_MAX_TOOL_ROUNDS = 10;
@@ -81,6 +81,32 @@ export class OrchestratorAgent extends AIChatAgent<CloudflareBindings> {
   ) {
     const config = await this.getConfig();
     const workersai = createWorkersAI({ binding: this.env.AI });
+
+    // ponytail: lazy self-configure if tools haven't been pushed yet.
+    // Fetches tool definitions from the worker's /__agent_tools endpoint.
+    // Ceiling: adds one internal fetch on first chat per DO instance.
+    const existingTools = await this.getToolDefinitions();
+    if (existingTools.length === 0) {
+      try {
+        const res = await this.env.WORKER.fetch(
+          new Request("https://internal/__agent_tools"),
+        );
+        if (res.ok) {
+          const data = (await res.json()) as {
+            tools: Array<{ type: string; function: { name: string; description: string; parameters: Record<string, unknown> } }>;
+            config?: { systemPrompt?: string; model?: string; maxToolRounds?: number };
+          };
+          if (data.tools?.length) {
+            await this.setToolDefinitions(data.tools);
+          }
+          if (data.config) {
+            await this.updateConfig(data.config);
+          }
+        }
+      } catch {
+        // Non-critical — model will just have no service tools
+      }
+    }
 
     // Build system prompt from Session context blocks
     const session = this.getSession();
@@ -313,6 +339,14 @@ export class OrchestratorAgent extends AIChatAgent<CloudflareBindings> {
       }
     }
     return null;
+  }
+
+  /**
+   * Return the full conversation history.
+   * Used by external callers (Builduo) to retrieve chat messages via RPC.
+   */
+  getHistory() {
+    return this.messages;
   }
 
   /**

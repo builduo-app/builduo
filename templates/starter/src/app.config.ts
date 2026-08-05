@@ -68,7 +68,7 @@ const config: AppConfig = {
       "Use them when appropriate to fulfill user requests.",
       "Be concise and helpful in your responses.",
     ].join("\n"),
-    model: "@cf/moonshotai/kimi-k2.6",
+    model: "@cf/nvidia/nemotron-3-120b-a12b",
     maxToolRounds: 10,
   },
 

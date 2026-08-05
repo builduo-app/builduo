@@ -533,6 +533,20 @@ export class AppBuilder {
 
     if (features.chat && orchestrator) {
 
+      // Internal endpoint: DO fetches available tool definitions on first chat.
+      // No auth — only reachable via the WORKER service binding (internal network).
+      app.get("/__agent_tools", (c) => {
+        const tools = buildToolDefinitions(getActiveMcpServices());
+        return c.json({
+          tools,
+          config: {
+            systemPrompt: orchestrator.systemPrompt,
+            model: orchestrator.model,
+            maxToolRounds: orchestrator.maxToolRounds,
+          },
+        });
+      });
+
       // Internal endpoint for DO → Worker tool execution callback
       app.post("/__tool_execute", async (c) => {
         const body = await c.req.json() as {
@@ -619,6 +633,21 @@ export class AppBuilder {
         await stub.setUserId(userId);
 
         return c.json({ ok: true });
+      });
+
+      // Retrieve chat history for an agent instance.
+      // GET /api/external/orchestrator/history/:userId
+      // JWKS-authenticated — used by Builduo to fetch conversation messages.
+      app.get("/api/external/orchestrator/history/:userId", authWithShadowUser, async (c) => {
+        const env = c.env as CloudflareBindings;
+        const userId = c.req.param("userId");
+
+        const id = env.ORCHESTRATOR.idFromName(userId);
+        const stub = env.ORCHESTRATOR.get(id) as any;
+
+        const messages = await stub.getHistory();
+
+        return c.json({ messages });
       });
     }
 

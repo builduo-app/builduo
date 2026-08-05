@@ -9,7 +9,6 @@
  */
 
 import { AppBuilder } from "@buildee/framework";
-import { routeAgentRequest } from "agents";
 import { renderer } from "./renderer";
 import appConfig from "./app.config.js";
 import { createAuth, getEnabledProviders } from "./lib/auth.js";
@@ -79,9 +78,14 @@ app.get("/", (c) => c.render(<h1>Hello!</h1>));
 
 export default {
   async fetch(request: Request, env: CloudflareBindings, ctx: ExecutionContext) {
-    // Agent routing handles /agents/OrchestratorAgent/{userId} WebSocket connections
-    const agentResponse = await routeAgentRequest(request, env);
-    if (agentResponse) return agentResponse;
+    // Agent WebSocket routing: /agents/OrchestratorAgent/{userId}
+    const url = new URL(request.url);
+    const match = url.pathname.match(/^\/agents\/OrchestratorAgent\/([^/]+)/);
+    if (match) {
+      const { getAgentByName } = await import("agents");
+      const agent = await getAgentByName(env.ORCHESTRATOR as any, decodeURIComponent(match[1]));
+      return agent.fetch(request);
+    }
 
     // Everything else goes through Hono
     return app.fetch(request, env, ctx);
