@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import type { MiddlewareHandler, Context } from "hono";
 import type { ModuleConfig } from "./types.js";
 import type { ServiceContext } from "./types.js";
@@ -534,10 +533,6 @@ export class AppBuilder {
 
     if (features.chat && orchestrator) {
 
-      // ponytail: CORS preflight for /chat routes — browser sends OPTIONS before the real request
-      app.use("/chat/*", cors());
-      app.use("/chat", cors());
-
       // Internal endpoint for DO → Worker tool execution callback
       app.post("/__tool_execute", async (c) => {
         const body = await c.req.json() as {
@@ -590,73 +585,40 @@ export class AppBuilder {
         }
       });
 
-      // Retrieve conversation history for the authenticated user
-      app.get("/chat/history", authWithShadowUser, async (c) => {
+      // Push tool definitions + config to an agent instance.
+      // Called before WebSocket upgrade or programmatic turns (Telegram).
+      // POST /agents/configure/:userId
+      app.post("/agents/configure/:userId", authWithShadowUser, async (c) => {
         const env = c.env as CloudflareBindings;
-        const user = AuthMiddleware.getUserFromContext(c);
-        const userId = user?.id ?? "default";
+        const userId = c.req.param("userId");
 
         const id = env.ORCHESTRATOR.idFromName(userId);
-        const stub = env.ORCHESTRATOR.get(id);
-
-        return stub.fetch(new Request("https://orchestrator/history", {
-          method: "GET",
-        }));
-      });
-
-      app.all("/chat", authWithShadowUser, async (c) => {
-        const env = c.env as CloudflareBindings;
-        const user = AuthMiddleware.getUserFromContext(c);
-        const userId = user?.id ?? "default";
-
-        // Each user gets their own orchestrator DO instance for isolated conversation history
-        const id = env.ORCHESTRATOR.idFromName(userId);
-        const stub = env.ORCHESTRATOR.get(id);
+        const stub = env.ORCHESTRATOR.get(id) as any;
 
         // Read dynamic config overrides (pushed by builduo at runtime)
-        const configDOId = env.ORCHESTRATOR.idFromName("__dynamic_config__");
-        const configDO = env.ORCHESTRATOR.get(configDOId);
         let dynamicConfig: { systemPrompt?: string; enabledTools?: string[] | null } = {};
         try {
-          const res = await configDO.fetch(new Request("https://orchestrator/dynamic-config"));
-          if (res.ok) {
-            const data = await res.json() as { dynamicConfig?: typeof dynamicConfig };
-            if (data.dynamicConfig) dynamicConfig = data.dynamicConfig;
-          }
+          const configId = env.ORCHESTRATOR.idFromName("__dynamic_config__");
+          const configStub = env.ORCHESTRATOR.get(configId) as any;
+          dynamicConfig = await configStub.getConfig();
         } catch { /* fallback to static config */ }
 
-        // Configure the DO — merge dynamic overrides over static config
+        // Push tool definitions from the registry
         const tools = buildToolDefinitions(getActiveMcpServices());
-        const configPayload: Record<string, unknown> = {
-          tools,
-          config: {
-            systemPrompt: dynamicConfig.systemPrompt ?? orchestrator.systemPrompt,
-            model: orchestrator.model,
-            maxToolRounds: orchestrator.maxToolRounds,
-          },
-        };
-        if (dynamicConfig.enabledTools !== undefined) {
-          configPayload.enabledTools = dynamicConfig.enabledTools;
-        }
+        await stub.setToolDefinitions(tools);
 
-        await stub.fetch(new Request("https://orchestrator/configure", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(configPayload),
-        }));
+        // Push config — dynamic overrides take precedence over static
+        await stub.updateConfig({
+          systemPrompt: dynamicConfig.systemPrompt ?? orchestrator.systemPrompt,
+          model: orchestrator.model,
+          maxToolRounds: orchestrator.maxToolRounds,
+          enabledTools: dynamicConfig.enabledTools,
+        });
 
-        // Pass userId via configure — WebSocket upgrades may not forward
-        // custom headers reliably in Cloudflare DOs
-        if (user?.id) {
-          await stub.fetch(new Request("https://orchestrator/set-user", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ userId: user.id }),
-          }));
-        }
+        // Store userId for tool execution auth context
+        await stub.setUserId(userId);
 
-        // Forward request to DO
-        return stub.fetch(c.req.raw);
+        return c.json({ ok: true });
       });
     }
 
