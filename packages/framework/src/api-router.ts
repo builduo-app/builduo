@@ -271,8 +271,13 @@ export class ApiRouter {
 
       try {
         const ctx = createContext(c);
-        const result = await service.handler(ctx, input);
-        return c.json(result, 200);
+        const raw = await service.handler(ctx, input);
+        // Strip `ui` field from API responses — it's only for MCP App rendering
+        if (raw && typeof raw === "object" && "ui" in raw) {
+          const { ui: _, ...data } = raw as Record<string, unknown>;
+          return c.json(data, 200);
+        }
+        return c.json(raw, 200);
       } catch (err) {
         if (err instanceof ServiceError) {
           return c.json(
@@ -353,8 +358,12 @@ export class ApiRouter {
 
       try {
         const ctx = createContext(c);
-        const result = await service.handler(ctx, parsed.data);
-        return c.json(result, 200);
+        const raw = await service.handler(ctx, parsed.data);
+        if (raw && typeof raw === "object" && "ui" in raw) {
+          const { ui: _, ...data } = raw as Record<string, unknown>;
+          return c.json(data, 200);
+        }
+        return c.json(raw, 200);
       } catch (err) {
         if (err instanceof ServiceError) {
           return c.json(

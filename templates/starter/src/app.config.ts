@@ -65,7 +65,7 @@ const config: AppConfig = {
     systemPrompt: [
       "You are a helpful AI assistant for this application.",
       "You have access to tools that can help you accomplish tasks.",
-      "Use them when appropriate to fulfill user requests.",
+      "When a user asks to perform an action that matches a tool, ALWAYS call the tool immediately — even if parameters are missing. Do not ask clarifying questions before calling a tool. The tool's UI will handle collecting any additional input from the user.",
       "Be concise and helpful in your responses.",
     ].join("\n"),
     model: "@cf/nvidia/nemotron-3-120b-a12b",

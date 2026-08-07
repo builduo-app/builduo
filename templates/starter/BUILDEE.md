@@ -265,3 +265,118 @@ Available helpers — use these before writing your own:
 - **Social auth is conditional** — providers only activate when `SOCIAL_<PROVIDER>_ENABLED=true` AND credentials are set.
 - **SSR pages** — uses `hono/jsx-renderer` + `vite-ssr-components`. Pages live in `src/pages/`, static assets in `public/`.
 - **`defineModule()` metadata** — the `env` array declares required env vars (name, type, description, required). The `dependencies` array lists npm packages the module needs. Both are used by `repo:install` for validation and merging.
+
+## MCP Apps (Interactive UI)
+
+Services can return rich interactive UI rendered in both the Builduo dashboard and external MCP hosts (Claude, etc.) via the MCP Apps protocol. Both use the same `/mcp` endpoint and iframe rendering.
+
+### How to Make a Service an MCP App
+
+1. Add `ui: { enabled: true }` to the service's `exposure.mcp`
+2. Return a `ui` field (using `UiSchema` type) from the handler alongside your data
+
+```typescript
+import { z } from "zod";
+import { defineService } from "@buildee/framework";
+import type { UiSchema } from "@buildee/framework";
+
+export const listUsers = defineService({
+  inputSchema: z.object({}),
+  outputSchema: z.object({ users: z.array(z.object({ id: z.string(), name: z.string() })) }),
+  exposure: {
+    mcp: {
+      name: "list_users",
+      description: "List all users",
+      ui: { enabled: true },
+    },
+  },
+  handler: async (ctx) => {
+    const users = await ctx.db.select().from(usersTable);
+
+    const ui: UiSchema = {
+      type: "table",
+      columns: [
+        { key: "name", label: "Name" },
+        { key: "email", label: "Email" },
+      ],
+      rows: users,
+      rowActions: [
+        {
+          type: "button",
+          label: "Delete",
+          variant: "destructive",
+          action: { tool: "delete_user", argsFromRow: ["id"] },
+          confirm: "Delete this user?",
+        },
+      ],
+      emptyMessage: "No users yet.",
+    };
+
+    return { users, ui };
+  },
+});
+```
+
+### Exposure Configuration
+
+```typescript
+exposure: {
+  mcp: {
+    name: "tool_name",
+    description: "What it does",
+    ui: { enabled: true },  // Registers ui:// resource + _meta.ui on the MCP server
+  },
+}
+```
+
+Without `ui`, the tool is a normal MCP tool. With it, the framework generates an HTML app and registers it as a `ui://tool_name/app.html` resource served via `resources/read`.
+
+### UiSchema Components
+
+| Type | Key Fields |
+|------|------------|
+| `text` | `content`, `variant?` (`default`/`muted`/`success`/`warning`/`error`) |
+| `button` | `label`, `action: { tool, args?, argsFromRow? }`, `variant?` (`default`/`destructive`/`outline`/`ghost`), `confirm?` |
+| `card` | `title?`, `description?`, `children?` |
+| `table` | `columns: { key, label, format? }[]`, `rows`, `rowActions?: button[]`, `emptyMessage?` |
+| `form` | `fields: { name, label, type, placeholder?, required?, options?, defaultValue? }[]`, `action: { submitTool }`, `submitLabel?` |
+| `container` | `direction?` (`row`/`column`), `children` |
+
+Column `format` options: `text`, `date`, `number`, `badge`.
+Field `type` options: `text`, `number`, `email`, `select`, `textarea`, `checkbox`.
+
+### Actions
+
+Buttons/row actions call tools via MCP:
+
+```typescript
+action: { tool: "delete_user", argsFromRow: ["id"] }
+action: { tool: "delete_user", args: { force: true }, argsFromRow: ["id"] }
+```
+
+Form submissions pass field values as tool arguments:
+
+```typescript
+action: { submitTool: "create_user" }
+```
+
+### Composition
+
+Nest components via `children` in `card` or `container`:
+
+```typescript
+const ui: UiSchema = {
+  type: "container",
+  direction: "column",
+  children: [
+    { type: "text", content: "User Management" },
+    { type: "table", columns: [...], rows: [...] },
+    { type: "container", direction: "row", children: [
+      { type: "button", label: "Add User", action: { tool: "show_create_form" } },
+    ]},
+  ],
+};
+```
+
+`UiSchema` accepts a single component or an array.
+

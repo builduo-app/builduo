@@ -34,6 +34,8 @@ export interface ServiceExposure {
   mcp?: {
     name: string;
     description: string;
+    /** When true, the tool is registered as an MCP App — handler's `ui` return is rendered in external hosts via ui:// resource */
+    ui?: { enabled: true };
   };
   /** Expose as cron-scheduled task */
   schedule?: {

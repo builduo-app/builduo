@@ -17,6 +17,7 @@ import { LoginPage } from "./pages/login.js";
 import { SignupPage } from "./pages/signup.js";
 import { DrizzlePermissionResolver } from "./modules/rbac/resolver.js";
 import type { DrizzleClient, ResolvedPermission } from "@buildee/framework";
+import {getAgentByName} from "agents";
 
 // ── Permission Resolver ─────────────────────────────────────────────
 
@@ -93,7 +94,6 @@ export default {
         });
       }
 
-      const { getAgentByName } = await import("agents");
       const agent = await getAgentByName(env.ORCHESTRATOR as any, decodeURIComponent(match[1]));
       const response = await agent.fetch(request);
 

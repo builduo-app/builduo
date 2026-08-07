@@ -78,6 +78,23 @@ export type { JsonWebKeyRSA, JwksResponse, JwtClaims, JwksClientOptions } from "
 export { JwksAuthMiddleware } from "./jwks-auth.js";
 export type { JwksAuthOptions } from "./jwks-auth.js";
 
+// UI Schema (declarative UI returned by tool handlers)
+export { parseUiSchema, uiComponentSchema, uiActionSchema } from "./ui-schema.js";
+export type {
+  UiSchema,
+  UiComponent,
+  UiAction,
+  UiFormAction,
+  UiText,
+  UiButton,
+  UiCard,
+  UiTable,
+  UiTableColumn,
+  UiForm,
+  UiFormField,
+  UiContainer,
+} from "./ui-schema.js";
+
 // App Builder (high-level app wiring)
 export { AppBuilder } from "./app-builder.js";
 export type {

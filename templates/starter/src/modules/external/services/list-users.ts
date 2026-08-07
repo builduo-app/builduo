@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineService } from "@buildee/framework";
+import type { UiSchema } from "@buildee/framework";
 import { users } from "../../rbac/schemas/db.js";
 
 export const listUsers = defineService({
@@ -21,17 +22,43 @@ export const listUsers = defineService({
       tags: ["external-users"],
       auth: false,
     },
+    mcp: {
+      name: "list_users",
+      description: "List all users with an interactive table UI",
+      ui: { enabled: true },
+    },
   },
   handler: async (ctx) => {
     const rows = await (ctx.db as any).select().from(users);
-    return {
-      users: rows.map((r: any) => ({
-        id: r.id,
-        email: r.email,
-        name: r.name,
-        createdAt: r.createdAt.toISOString(),
-        updatedAt: r.updatedAt.toISOString(),
-      })),
+    const userList = rows.map((r: any) => ({
+      id: r.id,
+      email: r.email,
+      name: r.name,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+
+    /** UI rendered via MCP Apps protocol (iframe in Builduo + external hosts) */
+    const ui: UiSchema = {
+      type: "table",
+      columns: [
+        { key: "name", label: "Name" },
+        { key: "email", label: "Email" },
+        { key: "createdAt", label: "Created", format: "date" },
+      ],
+      rows: userList,
+      rowActions: [
+        {
+          type: "button",
+          label: "Delete",
+          variant: "destructive",
+          action: { tool: "delete_user", argsFromRow: ["id"] },
+          confirm: "Are you sure you want to delete this user?",
+        },
+      ],
+      emptyMessage: "No users found.",
     };
+
+    return { users: userList, ui };
   },
 });

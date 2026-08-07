@@ -16,5 +16,5 @@
     "rootDir": "./src"
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "node_modules", "dist"]
+  "exclude": ["src/**/*.test.ts", "src/mcp-app-ui/**", "node_modules", "dist", "dist-mcp-app"]
 }

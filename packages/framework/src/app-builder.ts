@@ -301,6 +301,24 @@ export class AppBuilder {
 
     const app = new Hono<{ Bindings: CloudflareBindings }>();
 
+    // ── Global CORS ───────────────────────────────────────────────
+    // Required for Builduo dashboard cross-origin calls to /mcp, /agents/configure, etc.
+    app.use("*", async (c, next) => {
+      if (c.req.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept",
+            "Access-Control-Max-Age": "86400",
+          },
+        });
+      }
+      await next();
+      c.header("Access-Control-Allow-Origin", "*");
+    });
+
     // Apply renderer if provided
     if (renderer) {
       app.use(renderer);
