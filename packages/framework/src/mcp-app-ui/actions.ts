@@ -39,7 +39,11 @@ export function bindActions(el: HTMLElement, app: App): void {
       const tool = form.dataset.submitTool!
       const formData = new FormData(form)
       const args: Record<string, unknown> = {}
-      for (const [k, v] of formData.entries()) args[k] = v
+      for (const [k, v] of formData.entries()) {
+        // Skip empty strings — don't send unfilled optional fields
+        if (typeof v === 'string' && v === '') continue
+        args[k] = v
+      }
       // Handle checkboxes (not in FormData when unchecked)
       form.querySelectorAll<HTMLInputElement>('input[type=checkbox]').forEach((cb) => {
         args[cb.name] = cb.checked
@@ -53,10 +57,13 @@ export function bindActions(el: HTMLElement, app: App): void {
       }
 
       try {
-        await app.callServerTool({ name: tool, arguments: args })
+        const result = await app.callServerTool({ name: tool, arguments: args })
+        // If we got a result, feed it through ontoolresult to render the response UI
+        if (app.ontoolresult) {
+          app.ontoolresult(result as any)
+        }
       } catch (err: any) {
         alert('Submit failed: ' + err.message)
-      } finally {
         if (btn) {
           btn.disabled = false
           btn.textContent = originalLabel

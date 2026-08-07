@@ -154,6 +154,7 @@ export class OrchestratorAgent extends AIChatAgent<CloudflareBindings> {
   /**
    * Convert registered ServiceDefinitions to AI SDK tools.
    * Each tool executes by calling /__tool_execute on the WORKER binding.
+   * Form-mode tools return immediately with a signal for the frontend to show the UI.
    */
   private async buildServiceTools(config: OrchestratorAgentConfig) {
     const toolDefs = await this.getToolDefinitions();
@@ -169,12 +170,24 @@ export class OrchestratorAgent extends AIChatAgent<CloudflareBindings> {
         continue;
       }
 
+      const isFormMode = (def as any)._meta?.ui?.mode === "form";
+
       // ponytail: jsonSchema() + execute has a TS overload quirk with non-Zod schemas.
       // Validation happens server-side in /__tool_execute anyway.
       (tools as any)[name] = {
         description: def.function.description,
         parameters: jsonSchema(def.function.parameters as any),
         execute: async (args: Record<string, unknown>) => {
+          // Form-mode tools: don't execute server-side. Return a signal so the
+          // frontend renders the MCP App iframe for user input collection.
+          if (isFormMode) {
+            return {
+              __uiForm: true,
+              toolName: name,
+              message: "This action requires user input. A form will be displayed for the user to fill in.",
+            };
+          }
+
           const userId = this.getUserId();
           const res = await this.env.WORKER.fetch(
             new Request("https://internal/__tool_execute", {
@@ -259,24 +272,32 @@ export class OrchestratorAgent extends AIChatAgent<CloudflareBindings> {
   /**
    * Store tool definitions pushed by the worker during routing.
    */
-  async setToolDefinitions(tools: Array<{ type: string; function: { name: string; description: string; parameters: Record<string, unknown> } }>): Promise<void> {
+  async setToolDefinitions(tools: Array<{ type: string; function: { name: string; description: string; parameters: Record<string, unknown> }; _meta?: Record<string, unknown> }>): Promise<void> {
     this.sql`
       CREATE TABLE IF NOT EXISTS orchestrator_tools (
         name TEXT PRIMARY KEY,
         description TEXT NOT NULL,
-        parameters TEXT NOT NULL
+        parameters TEXT NOT NULL,
+        meta TEXT
       )
     `;
+    // Migrate existing tables that lack the meta column
+    try {
+      this.sql`ALTER TABLE orchestrator_tools ADD COLUMN meta TEXT`;
+    } catch {
+      // Column already exists — ignore
+    }
     this.sql`DELETE FROM orchestrator_tools`;
     for (const t of tools) {
-      this.sql`INSERT INTO orchestrator_tools (name, description, parameters) VALUES (${t.function.name}, ${t.function.description}, ${JSON.stringify(t.function.parameters)})`;
+      const meta = t._meta ? JSON.stringify(t._meta) : null;
+      this.sql`INSERT INTO orchestrator_tools (name, description, parameters, meta) VALUES (${t.function.name}, ${t.function.description}, ${JSON.stringify(t.function.parameters)}, ${meta})`;
     }
   }
 
-  private async getToolDefinitions(): Promise<Array<{ function: { name: string; description: string; parameters: Record<string, unknown> } }>> {
+  private async getToolDefinitions(): Promise<Array<{ function: { name: string; description: string; parameters: Record<string, unknown> }; _meta?: Record<string, unknown> }>> {
     try {
-      const rows = this.sql<{ name: string; description: string; parameters: string }>`
-        SELECT name, description, parameters FROM orchestrator_tools
+      const rows = this.sql<{ name: string; description: string; parameters: string; meta: string | null }>`
+        SELECT name, description, parameters, meta FROM orchestrator_tools
       `;
       return [...rows].map((row) => ({
         function: {
@@ -284,6 +305,7 @@ export class OrchestratorAgent extends AIChatAgent<CloudflareBindings> {
           description: row.description,
           parameters: JSON.parse(row.parameters),
         },
+        ...(row.meta ? { _meta: JSON.parse(row.meta) } : {}),
       }));
     } catch {
       return [];

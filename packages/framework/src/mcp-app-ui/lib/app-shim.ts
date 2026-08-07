@@ -7,11 +7,13 @@
 
 type ToolResult = { content?: Array<{ type: string; text: string }> }
 type ToolCallRequest = { name: string; arguments: Record<string, unknown> }
+type FormModeInfo = { toolName: string; inputSchema?: Record<string, unknown>; customHtml?: string }
 
 export class App {
   name: string
   version: string
   ontoolresult: ((result: ToolResult) => void) | null = null
+  onformmode: ((info: FormModeInfo) => void) | null = null
 
   constructor(opts: { name: string; version: string }) {
     this.name = opts.name
@@ -25,6 +27,9 @@ export class App {
       }
       if (e.data?.type === 'mcp-app-tool-result' && this.ontoolresult) {
         this.ontoolresult(e.data.toolResult)
+      }
+      if (e.data?.type === 'mcp-app-form-mode' && this.onformmode) {
+        this.onformmode({ toolName: e.data.toolName, inputSchema: e.data.inputSchema })
       }
     })
     // Signal host we're ready

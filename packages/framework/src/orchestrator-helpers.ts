@@ -37,6 +37,10 @@ export interface AIToolDefinition {
     description: string;
     parameters: Record<string, unknown>;
   };
+  /** UI metadata — present when the tool is an MCP App */
+  _meta?: {
+    ui?: { mode: "form" | "result" };
+  };
 }
 
 /** Configuration for the orchestrator */
@@ -59,6 +63,7 @@ export function buildToolDefinitions(
   return mcpServices.map((service) => {
     const mcp = service.exposure.mcp!;
     const parameters = zodToJsonSchema(service.inputSchema);
+    const uiMode = mcp.ui?.enabled ? (mcp.ui.mode ?? "result") : undefined;
     return {
       type: "function" as const,
       function: {
@@ -66,6 +71,7 @@ export function buildToolDefinitions(
         description: mcp.description,
         parameters,
       },
+      ...(uiMode ? { _meta: { ui: { mode: uiMode } } } : {}),
     };
   });
 }

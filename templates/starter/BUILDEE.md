@@ -380,3 +380,78 @@ const ui: UiSchema = {
 
 `UiSchema` accepts a single component or an array.
 
+### Form Mode (`mode: 'form'`)
+
+Shows the UI **before** tool execution so the user fills input via the iframe instead of the orchestrator asking in chat.
+
+```typescript
+exposure: {
+  mcp: {
+    name: "create_todo",
+    description: "Create a new todo item. Call immediately — the UI will collect input.",
+    ui: { enabled: true, mode: 'form' },
+  },
+}
+```
+
+When `mode: 'form'`:
+- The orchestrator does NOT execute the handler. It returns immediately with a signal.
+- The iframe renders a form (auto-generated from the tool's `inputSchema`).
+- The user fills and submits the form → the iframe calls the tool via MCP → handler executes.
+- After execution, the iframe transitions to show the result UI (if handler returns `ui`).
+
+Default mode is `'result'` — UI renders after the handler runs (existing behavior).
+
+### Custom HTML (`customHtml`)
+
+Replace the auto-generated form or UiSchema rendering with arbitrary HTML. Use when predefined components are insufficient.
+
+```typescript
+exposure: {
+  mcp: {
+    name: "create_todo",
+    description: "Create a new todo item",
+    ui: {
+      enabled: true,
+      mode: 'form',
+      customHtml: `
+        <form data-submit-tool="create_todo" class="card container">
+          <h3 style="margin-bottom:12px">Create Todo</h3>
+          <div class="form-group">
+            <label class="form-label">Title <span class="required">*</span></label>
+            <input type="text" name="title" placeholder="What needs to be done?" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Due Date</label>
+            <input type="date" name="dueDate">
+          </div>
+          <button type="submit" class="btn-default">Create</button>
+        </form>
+      `,
+    },
+  },
+}
+```
+
+Rules for `customHtml`:
+- Use `data-submit-tool="<tool_name>"` on `<form>` elements — submission is handled automatically (collects form fields as tool arguments, calls the tool via MCP).
+- Use `data-action='{"tool":"<name>","args":{...}}'` on `<button>` elements for non-form tool calls.
+- Add `data-confirm="Are you sure?"` on buttons to show a confirmation dialog.
+- Empty fields are omitted from the tool call arguments.
+- Available CSS classes: `card`, `container`, `form-group`, `form-label`, `required`, `btn-default`, `loading`.
+- After successful form submission, the handler's response is rendered (using `ui` schema or `customHtml` from the result).
+
+For result-mode custom HTML, return `customHtml` from the handler instead of `ui`:
+
+```typescript
+handler: async (ctx, input) => {
+  const todo = await createTodo(ctx, input);
+  return {
+    todo,
+    customHtml: `<div class="card"><h3>Created!</h3><p>${todo.title}</p></div>`,
+  };
+}
+```
+
+Priority: `customHtml` > `ui` schema > auto-generated form / raw JSON fallback.
+

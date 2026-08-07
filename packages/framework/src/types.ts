@@ -35,7 +35,13 @@ export interface ServiceExposure {
     name: string;
     description: string;
     /** When true, the tool is registered as an MCP App — handler's `ui` return is rendered in external hosts via ui:// resource */
-    ui?: { enabled: true };
+    ui?: {
+      enabled: true;
+      /** 'form' = show UI before tool execution so user fills inputs. 'result' (default) = show UI after tool completes with output data. */
+      mode?: "form" | "result";
+      /** Custom HTML to render in form mode instead of the auto-generated schema form. Supports data-submit-tool forms for submission. */
+      customHtml?: string;
+    };
   };
   /** Expose as cron-scheduled task */
   schedule?: {

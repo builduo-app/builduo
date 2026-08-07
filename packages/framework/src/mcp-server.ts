@@ -42,6 +42,8 @@ export class McpServerAdapter {
     for (const service of this.services) {
       const mcp = service.exposure.mcp!;
       const isApp = mcp.ui?.enabled === true;
+      const uiMode = mcp.ui?.mode ?? "result";
+      const customHtml = mcp.ui?.customHtml;
       const resourceUri = isApp ? `ui://${mcp.name}/app.html` : undefined;
 
       server.registerTool(
@@ -49,7 +51,7 @@ export class McpServerAdapter {
         {
           description: mcp.description,
           inputSchema: service.inputSchema,
-          ...(resourceUri ? { _meta: { ui: { resourceUri } } } : {}),
+          ...(resourceUri ? { _meta: { ui: { resourceUri, mode: uiMode, ...(customHtml ? { customHtml } : {}) } } } : {}),
         },
         async (args, extra) => {
           const parseResult = await service.inputSchema.safeParseAsync(args);
