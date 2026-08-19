@@ -26,7 +26,6 @@ interface AuthorizationServerMetadata {
   issuer: string;
   authorization_endpoint: string;
   token_endpoint: string;
-  registration_endpoint?: string;
   scopes_supported: string[];
   response_types_supported: string[];
   grant_types_supported: string[];
@@ -67,6 +66,8 @@ export function buildAuthServerMetadata(
     grant_types_supported: ["authorization_code"],
     token_endpoint_auth_methods_supported: ["none"],
     code_challenge_methods_supported: ["S256"],
+    // ponytail: registration_endpoint intentionally omitted — DCR is
+    // deprecated in MCP 2026-07-28 in favor of Client ID Metadata Documents.
   };
 }
 

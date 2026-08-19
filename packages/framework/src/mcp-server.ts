@@ -1,154 +1,152 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPTransport } from "@hono/mcp";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import type { McpHttpHandler, McpServerFactory } from "@modelcontextprotocol/server";
 import type { Context } from "hono";
 import type { ModuleRegistry } from "./registry.js";
 import type { ServiceContext, ServiceDefinition } from "./types.js";
+import type { AuthUser } from "./auth.js";
 import { generateMcpAppHtml } from "./mcp-app-html.js";
 
+export type { McpHttpHandler };
+
 /**
- * Adapts the ModuleRegistry's MCP-exposed services into an MCP server
- * using @modelcontextprotocol/sdk and @hono/mcp StreamableHTTPTransport.
+ * Adapts the ModuleRegistry's MCP-exposed services into a stateless MCP
+ * server using @modelcontextprotocol/server v2's createMcpHandler.
  *
- * Creates a fresh McpServer per request to avoid "already connected" errors
- * in the stateless Cloudflare Workers model.
+ * createMcpHandler builds a fresh McpServer per request internally —
+ * no sessions, no initialize handshake on 2026-07-28, and automatic
+ * backward-compat with 2025-era clients via legacy:'stateless' mode.
  */
 export class McpServerAdapter {
   private services: ServiceDefinition[] = [];
-  // ponytail: per-request Hono context stashed here so tool handlers can
-  // access it. Ceiling: not safe for concurrent requests on the same
-  // adapter instance — fine for CF Workers (one request per isolate tick).
-  private _currentContext: Context | null = null;
 
   constructor(
     private registry: ModuleRegistry,
     private createContext: (c: Context) => ServiceContext,
   ) {}
 
-  /** Store the services list for per-request server creation */
+  /** Store the services list for handler creation */
   registerTools(services?: ServiceDefinition[]): void {
     this.services = services ?? this.registry.getMcpServices();
   }
 
   /**
-   * Create a fresh McpServer with all tools and resources registered.
-   * Called per-request to avoid transport reuse issues.
+   * Build the McpServer factory function.
+   * ponytail: The user is captured in a closure via the Hono context at
+   * request time — the factory runs per-request inside createMcpHandler.
+   * Ceiling: one adapter per app, user passed through closure, no concurrent
+   * request concern on CF Workers.
    */
-  private buildServer(): McpServer {
-    const server = new McpServer({
-      name: "buildee-mcp",
-      version: "1.0.0",
-    });
+  private buildFactory(user?: AuthUser): McpServerFactory {
+    const services = this.services;
 
-    for (const service of this.services) {
-      const mcp = service.exposure.mcp!;
-      const isApp = mcp.ui?.enabled === true;
-      const uiMode = mcp.ui?.mode ?? "result";
-      const customHtml = mcp.ui?.customHtml;
-      const resourceUri = isApp ? `ui://${mcp.name}/app.html` : undefined;
+    return () => {
+      const server = new McpServer({ name: "buildee-mcp", version: "1.0.0" });
 
-      server.registerTool(
-        mcp.name,
-        {
-          description: mcp.description,
-          inputSchema: service.inputSchema,
-          ...(resourceUri ? { _meta: { ui: { resourceUri, mode: uiMode, ...(customHtml ? { customHtml } : {}) } } } : {}),
-        },
-        async (args, extra) => {
-          const parseResult = await service.inputSchema.safeParseAsync(args);
+      for (const service of services) {
+        const mcp = service.exposure.mcp!;
+        const isApp = mcp.ui?.enabled === true;
+        const uiMode = mcp.ui?.mode ?? "result";
+        const customHtml = mcp.ui?.customHtml;
+        const resourceUri = isApp ? `ui://${mcp.name}/app.html` : undefined;
 
-          if (!parseResult.success) {
-            const details = parseResult.error.issues.map(
-              (issue: { path: (string | number)[]; message: string; code: string }) => ({
-                field: issue.path.join("."),
-                message: issue.message,
-                code: issue.code,
-              }),
-            );
+        server.registerTool(
+          mcp.name,
+          {
+            description: mcp.description,
+            inputSchema: service.inputSchema,
+            ...(resourceUri
+              ? { _meta: { ui: { resourceUri, mode: uiMode, ...(customHtml ? { customHtml } : {}) } } }
+              : {}),
+          },
+          async (args) => {
+            const parseResult = await service.inputSchema.safeParseAsync(args);
 
-            return {
-              isError: true,
-              content: [
-                {
-                  type: "text" as const,
-                  text: JSON.stringify({
-                    error: "VALIDATION_ERROR",
-                    message: "Validation failed",
-                    details,
-                  }),
-                },
-              ],
-            };
-          }
+            if (!parseResult.success) {
+              const details = parseResult.error.issues.map(
+                (issue: { path: PropertyKey[]; message: string; code: string }) => ({
+                  field: issue.path.join("."),
+                  message: issue.message,
+                  code: issue.code,
+                }),
+              );
 
-          try {
-            const ctx = this.createContext(
-              this._currentContext ??
-                (extra as unknown as { _honoContext?: Context })._honoContext ??
-                ({} as Context),
-            );
-            const result = await service.handler(ctx, parseResult.data);
+              return {
+                isError: true,
+                content: [
+                  {
+                    type: "text" as const,
+                    text: JSON.stringify({
+                      error: "VALIDATION_ERROR",
+                      message: "Validation failed",
+                      details,
+                    }),
+                  },
+                ],
+              };
+            }
 
-            return {
-              content: [
-                {
-                  type: "text" as const,
-                  text: JSON.stringify(result),
-                },
-              ],
-            };
-          } catch (err) {
-            const message =
-              err instanceof Error ? err.message : "An unexpected error occurred";
-            return {
-              isError: true,
-              content: [
-                {
-                  type: "text" as const,
-                  text: JSON.stringify({
-                    error: "EXECUTION_ERROR",
-                    message,
-                  }),
-                },
-              ],
-            };
-          }
-        },
-      );
+            try {
+              // ponytail: user captured via closure from the Hono request context.
+              // Ceiling: no full Hono `c` available — service context is minimal
+              // (user + env). For full context, use the API router path instead.
+              const serviceCtx = { user } as ServiceContext;
+              const result = await service.handler(serviceCtx, parseResult.data);
 
-      if (isApp && resourceUri) {
-        const html = generateMcpAppHtml(mcp.name);
-        server.registerResource(
-          `${mcp.name}-app`,
-          resourceUri,
-          { mimeType: "text/html", description: `Interactive UI for ${mcp.name}` },
-          async () => ({
-            contents: [{ uri: resourceUri, mimeType: "text/html", text: html }],
-          }),
+              return {
+                content: [
+                  {
+                    type: "text" as const,
+                    text: JSON.stringify(result),
+                  },
+                ],
+              };
+            } catch (err) {
+              const message =
+                err instanceof Error ? err.message : "An unexpected error occurred";
+              return {
+                isError: true,
+                content: [
+                  {
+                    type: "text" as const,
+                    text: JSON.stringify({
+                      error: "EXECUTION_ERROR",
+                      message,
+                    }),
+                  },
+                ],
+              };
+            }
+          },
         );
-      }
-    }
 
-    return server;
+        if (isApp && resourceUri) {
+          const html = generateMcpAppHtml(mcp.name);
+          server.registerResource(
+            `${mcp.name}-app`,
+            resourceUri,
+            { mimeType: "text/html", description: `Interactive UI for ${mcp.name}` },
+            async () => ({
+              contents: [{ uri: resourceUri, mimeType: "text/html", text: html }],
+            }),
+          );
+        }
+      }
+
+      return server;
+    };
   }
 
   /**
    * Hono route handler for the /mcp endpoint.
-   * Creates a fresh McpServer + transport per request (stateless, no sessions).
+   * Creates a per-request handler via createMcpHandler — speaks both
+   * 2025-era (initialize handshake) and 2026-07-28 (no handshake) clients.
    */
   async handleRequest(c: Context): Promise<Response> {
-    this._currentContext = c;
-    try {
-      const server = this.buildServer();
-      const transport = new StreamableHTTPTransport({
-        sessionIdGenerator: undefined, // Stateless — no Mcp-Session-Id required
-        enableJsonResponse: true,
-      });
-      await server.connect(transport);
-
-      const response = await transport.handleRequest(c);
-      return response ?? new Response("No response from MCP transport", { status: 500 });
-    } finally {
-      this._currentContext = null;
-    }
+    const authUser = c.get("authUser") as AuthUser | undefined;
+    // ponytail: fresh handler per request so the factory closure captures the
+    // current user. Ceiling: handler construction is cheap (no transport alloc) —
+    // the weight is in McpServer creation which happens once per request regardless.
+    const handler = createMcpHandler(this.buildFactory(authUser));
+    return handler.fetch(c.req.raw);
   }
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { Hono } from "hono";
 import { McpServerAdapter } from "./mcp-server.js";
@@ -78,7 +78,7 @@ describe("McpServerAdapter", () => {
   });
 
   describe("handleRequest", () => {
-    it("responds to MCP initialize request via Hono app", async () => {
+    it("responds to tools/list request (2026-07-28 stateless protocol)", async () => {
       const registry = new ModuleRegistry();
       registry.register(makeModule([makeMcpService()]));
 
@@ -86,6 +86,46 @@ describe("McpServerAdapter", () => {
       adapter.registerTools();
 
       // Wire the adapter into a real Hono app
+      const app = new Hono();
+      app.all("/mcp", (c) => adapter.handleRequest(c));
+
+      const response = await app.request("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/list",
+        }),
+      });
+
+      expect(response.status).toBe(200);
+
+      // The MCP transport returns SSE for POST requests
+      const text = await response.text();
+      // Extract JSON from SSE "data:" lines
+      const dataLines = text
+        .split("\n")
+        .filter((line) => line.startsWith("data: "))
+        .map((line) => line.slice(6));
+
+      const body = JSON.parse(dataLines[0]);
+      expect(body).toHaveProperty("result");
+      expect(body.result).toHaveProperty("tools");
+      expect(body.result.tools).toHaveLength(1);
+      expect(body.result.tools[0].name).toBe("test_tool");
+    });
+
+    it("responds to legacy initialize request (2025-era backward compat)", async () => {
+      const registry = new ModuleRegistry();
+      registry.register(makeModule([makeMcpService()]));
+
+      const adapter = new McpServerAdapter(registry, () => stubContext());
+      adapter.registerTools();
+
       const app = new Hono();
       app.all("/mcp", (c) => adapter.handleRequest(c));
 
@@ -109,9 +149,7 @@ describe("McpServerAdapter", () => {
 
       expect(response.status).toBe(200);
 
-      // The MCP transport returns SSE for POST requests
       const text = await response.text();
-      // Extract JSON from SSE "data:" lines
       const dataLines = text
         .split("\n")
         .filter((line) => line.startsWith("data: "))

@@ -26,6 +26,7 @@ export { ApiRouter } from "./api-router.js";
 
 // MCP Server
 export { McpServerAdapter } from "./mcp-server.js";
+export type { McpHttpHandler } from "./mcp-server.js";
 
 // Scheduler
 export { Scheduler } from "./scheduler.js";

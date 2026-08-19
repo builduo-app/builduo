@@ -310,7 +310,7 @@ export class AppBuilder {
           headers: {
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept, Mcp-Method, Mcp-Name",
             "Access-Control-Max-Age": "86400",
           },
         });
