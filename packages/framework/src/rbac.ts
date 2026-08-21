@@ -180,7 +180,8 @@ export class RbacMiddleware {
 
       // Use scope-aware resolution when available
       if (resolver.resolvePermissionsWithScope) {
-        const granted = await resolver.resolvePermissionsWithScope(user.id);
+        const db = (c as any).get("db") ?? undefined;
+        const granted = await resolver.resolvePermissionsWithScope(user.id, db);
         const actions = granted.map((p) => p.action);
         if (!hasPermission(actions, permission)) {
           return c.json(
@@ -193,7 +194,8 @@ export class RbacMiddleware {
       }
 
       // Fallback: flat permission check, scope defaults to 'all'
-      const granted = await resolver.resolvePermissions(user.id);
+      const db = (c as any).get("db") ?? undefined;
+      const granted = await resolver.resolvePermissions(user.id, db);
       if (!hasPermission(granted, permission)) {
         return c.json(
           { error: "FORBIDDEN", message: "Insufficient permissions" },

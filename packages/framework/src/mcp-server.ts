@@ -38,7 +38,6 @@ export class McpServerAdapter {
    */
   private buildFactory(user?: AuthUser): McpServerFactory {
     const services = this.services;
-
     return () => {
       const server = new McpServer({ name: "buildee-mcp", version: "1.0.0" });
 
@@ -146,7 +145,9 @@ export class McpServerAdapter {
     // ponytail: fresh handler per request so the factory closure captures the
     // current user. Ceiling: handler construction is cheap (no transport alloc) —
     // the weight is in McpServer creation which happens once per request regardless.
-    const handler = createMcpHandler(this.buildFactory(authUser));
+    // responseMode: 'json' ensures modern-path requests get a plain JSON response
+    // instead of SSE, which simplifies the orchestrator client.
+    const handler = createMcpHandler(this.buildFactory(authUser), { responseMode: 'json' });
     return handler.fetch(c.req.raw);
   }
 }

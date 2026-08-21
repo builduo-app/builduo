@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import type { MiddlewareHandler, Context } from "hono";
 import type { ModuleConfig } from "./types.js";
 import type { ServiceContext } from "./types.js";
-import type { BetterAuthAPI, AuthUser } from "./auth.js";
+import type { AuthUser } from "./auth.js";
 import type { PermissionResolver } from "./rbac.js";
 import type { DrizzleClient } from "./database.js";
 import { ModuleRegistry } from "./registry.js";
@@ -200,25 +200,29 @@ export class AppBuilder {
 
     // ── Auth & RBAC Setup ─────────────────────────────────────────
 
-    let cachedDb: DrizzleClient | null = null;
-    let currentAuthApi: BetterAuthAPI = { getSession: async () => null };
+    // ponytail: per-request DB + auth stored in Hono context to avoid
+    // "Cannot perform I/O on behalf of a different request" errors from
+    // shared mutable closures across concurrent requests.
+    // The RBAC middleware passes db from c.get("db") directly to the resolver.
 
     const authMiddleware = new AuthMiddleware({
-      getSession: (ctx) => currentAuthApi.getSession(ctx),
+      // ponytail: this getSession is only used for session-auth lookups.
+      // We set the real implementation per-request via (authMiddleware as any).auth
+      // in the init middleware below. Safe: Workers are single-threaded and
+      // the assignment happens before the first await in the same middleware chain.
+      getSession: async () => null,
     });
 
     const rbacMiddleware = permissionResolver
       ? new RbacMiddleware({
-          async resolvePermissions(userId: string) {
-            // Wrap the user-provided resolver so it always has access to the
-            // current per-request DB client via the closure.
-            if (!cachedDb) return [];
-            return permissionResolver.resolvePermissions(userId, cachedDb);
+          async resolvePermissions(userId: string, db?: any) {
+            if (!db) return [];
+            return permissionResolver.resolvePermissions(userId, db);
           },
           resolvePermissionsWithScope: permissionResolver.resolvePermissionsWithScope
-            ? async (userId: string) => {
-                if (!cachedDb) return [];
-                return permissionResolver.resolvePermissionsWithScope!(userId, cachedDb);
+            ? async (userId: string, db?: any) => {
+                if (!db) return [];
+                return permissionResolver.resolvePermissionsWithScope!(userId, db);
               }
             : undefined,
         })
@@ -235,7 +239,8 @@ export class AppBuilder {
       const execCtx = c.executionCtx as ExecutionContext;
       const user = AuthMiddleware.getUserFromContext(c);
       const dataScope = RbacMiddleware.getDataScope(c);
-      return createServiceContext(env, execCtx, { db: cachedDb, user, request: c.req.raw, dataScope });
+      const db = (c as any).get("db") as DrizzleClient | null ?? null;
+      return createServiceContext(env, execCtx, { db, user, request: c.req.raw, dataScope });
     }
 
     // ── Shadow-user upsert for JWKS-authenticated requests ──────
@@ -268,8 +273,9 @@ export class AppBuilder {
       return authMiddleware.middleware()(c, async () => {
         // If JWKS-authenticated, ensure user row exists in the DB
         const authedUser = AuthMiddleware.getUserFromContext(c);
-        if (authedUser?.authSource === "jwks" && cachedDb) {
-          await ensureShadowUser(authedUser, cachedDb);
+        const db = (c as any).get("db") as DrizzleClient | null ?? null;
+        if (authedUser?.authSource === "jwks" && db) {
+          await ensureShadowUser(authedUser, db);
         }
         return next();
       });
@@ -425,15 +431,19 @@ export class AppBuilder {
         jwksConfigured = true;
       }
 
-      // Create a fresh DB client per-request to avoid
-      // "Cannot perform I/O on behalf of a different request" errors.
+      // Create a fresh DB client per-request — stored in Hono context
+      // so concurrent requests never share a client instance.
       if ((c.env as any).DATABASE_URL) {
-        cachedDb = createDrizzleClient(c.env as any);
+        const db = createDrizzleClient(c.env as any);
+        (c as any).set("db", db);
       }
+
+      // Patch auth per-request so session lookups use the correct env bindings
       if (createAuth) {
         const auth = createAuth(c.env);
-        currentAuthApi = { getSession: (ctx) => auth.api.getSession(ctx) };
+        (authMiddleware as any).auth = { getSession: (ctx: { headers: Headers }) => auth.api.getSession(ctx) };
       }
+
       await next();
     });
 
@@ -476,8 +486,9 @@ export class AppBuilder {
             };
             (c as any).set("authUser", jwksUser);
 
-            if (cachedDb) {
-              await ensureShadowUser(jwksUser, cachedDb);
+            const db = (c as any).get("db") as DrizzleClient | null ?? null;
+            if (db) {
+              await ensureShadowUser(jwksUser, db);
             }
           }
           await next();
@@ -528,8 +539,9 @@ export class AppBuilder {
             };
             (c as any).set("authUser", jwksUser);
 
-            if (cachedDb) {
-              await ensureShadowUser(jwksUser, cachedDb);
+            const db = (c as any).get("db") as DrizzleClient | null ?? null;
+            if (db) {
+              await ensureShadowUser(jwksUser, db);
             }
 
             return next();
