@@ -3,7 +3,6 @@ import type { McpHttpHandler, McpServerFactory } from "@modelcontextprotocol/ser
 import type { Context } from "hono";
 import type { ModuleRegistry } from "./registry.js";
 import type { ServiceContext, ServiceDefinition } from "./types.js";
-import type { AuthUser } from "./auth.js";
 import { generateMcpAppHtml } from "./mcp-app-html.js";
 
 export type { McpHttpHandler };
@@ -31,13 +30,14 @@ export class McpServerAdapter {
 
   /**
    * Build the McpServer factory function.
-   * ponytail: The user is captured in a closure via the Hono context at
-   * request time — the factory runs per-request inside createMcpHandler.
-   * Ceiling: one adapter per app, user passed through closure, no concurrent
+   * ponytail: The Hono context is captured in a closure at request time —
+   * the factory runs per-request inside createMcpHandler.
+   * Ceiling: one adapter per app, context captured via closure, no concurrent
    * request concern on CF Workers.
    */
-  private buildFactory(user?: AuthUser): McpServerFactory {
+  private buildFactory(c: Context): McpServerFactory {
     const services = this.services;
+    const createCtx = this.createContext;
     return () => {
       const server = new McpServer({ name: "buildee-mcp", version: "1.0.0" });
 
@@ -85,10 +85,7 @@ export class McpServerAdapter {
             }
 
             try {
-              // ponytail: user captured via closure from the Hono request context.
-              // Ceiling: no full Hono `c` available — service context is minimal
-              // (user + env). For full context, use the API router path instead.
-              const serviceCtx = { user } as ServiceContext;
+              const serviceCtx = createCtx(c);
               const result = await service.handler(serviceCtx, parseResult.data);
 
               return {
@@ -141,13 +138,13 @@ export class McpServerAdapter {
    * 2025-era (initialize handshake) and 2026-07-28 (no handshake) clients.
    */
   async handleRequest(c: Context): Promise<Response> {
-    const authUser = c.get("authUser") as AuthUser | undefined;
     // ponytail: fresh handler per request so the factory closure captures the
-    // current user. Ceiling: handler construction is cheap (no transport alloc) —
-    // the weight is in McpServer creation which happens once per request regardless.
+    // current Hono context (with db, env, user, etc.). Ceiling: handler
+    // construction is cheap — the weight is in McpServer creation which
+    // happens once per request regardless.
     // responseMode: 'json' ensures modern-path requests get a plain JSON response
     // instead of SSE, which simplifies the orchestrator client.
-    const handler = createMcpHandler(this.buildFactory(authUser), { responseMode: 'json' });
+    const handler = createMcpHandler(this.buildFactory(c), { responseMode: 'json' });
     return handler.fetch(c.req.raw);
   }
 }
