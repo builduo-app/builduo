@@ -29,7 +29,7 @@ export class App {
         this.ontoolresult(e.data.toolResult)
       }
       if (e.data?.type === 'mcp-app-form-mode' && this.onformmode) {
-        this.onformmode({ toolName: e.data.toolName, inputSchema: e.data.inputSchema })
+        this.onformmode({ toolName: e.data.toolName, inputSchema: e.data.inputSchema, customHtml: e.data.customHtml })
       }
     })
     // Signal host we're ready
