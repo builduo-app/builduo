@@ -496,6 +496,38 @@ export class AppBuilder {
       });
     }
 
+    // ── File Upload (multipart/form-data → R2) ─────────────────────
+    // Accepts multipart with a "file" field, stores it in R2_BUCKET,
+    // and returns the object key. Used by Builduo to proxy user-attached
+    // files through the orchestrator to the worker.
+
+    app.post("/api/external/upload", async (c) => {
+      const env = c.env as CloudflareBindings;
+      const bucket = (env as any).R2_BUCKET as R2Bucket | undefined;
+
+      if (!bucket) {
+        return c.json({ error: "R2_BUCKET binding not configured" }, 500);
+      }
+
+      const formData = await c.req.formData();
+      const file = formData.get("file");
+
+      if (!file || !(file instanceof File)) {
+        return c.json({ error: "Missing 'file' field in form data" }, 400);
+      }
+
+      const buffer = await file.arrayBuffer();
+      const ext = file.name.split(".").pop() || "bin";
+      const key = `uploads/${crypto.randomUUID()}.${ext}`;
+
+      await bucket.put(key, buffer, {
+        httpMetadata: { contentType: file.type || "application/octet-stream" },
+        customMetadata: { originalName: file.name },
+      });
+
+      return c.json({ key, name: file.name, size: file.size, mimeType: file.type });
+    });
+
     // ── API Routes ────────────────────────────────────────────────
 
     const apiApp = apiRouter.buildRoutes(contextFromHono);

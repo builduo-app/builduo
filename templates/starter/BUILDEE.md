@@ -455,3 +455,10 @@ handler: async (ctx, input) => {
 
 Priority: `customHtml` > `ui` schema > auto-generated form / raw JSON fallback.
 
+
+
+## Multipart/Form-Data Endpoints
+
+LLM tool-calling interfaces only support JSON inputs — they cannot send binary data or `multipart/form-data` requests directly. When a service accepts file uploads (images, documents, etc.) via `multipart/form-data`, the coder **must** provide an MCP UI (`ui: { enabled: true, mode: 'form' }`) with a `customHtml` form that includes `<input type="file">` fields. This allows the user to upload files through the iframe rather than relying on the orchestrator (which cannot handle binary payloads).
+
+**Rule:** Any endpoint that accepts `multipart/form-data` MUST have an accompanying MCP UI form as its primary interaction method. The orchestrator should call the tool to surface the UI, and the user completes the upload through the rendered form.

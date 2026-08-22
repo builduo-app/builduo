@@ -8,10 +8,11 @@
  * and falls back to `application/octet-stream` for unknown types.
  *
  * Usage:
- *   import { getObject, uploadObject, deleteObject } from "../lib/object-manager";
+ *   import { getObject, uploadObject, deleteObject, listObjects } from "../lib/object-manager";
  *   const { object, objectArrayBuffer, mimeType } = await getObject(env, "path/to/file.pdf");
  *   const key = await uploadObject(env, file);
  *   await deleteObject(env, key);
+ *   const { objects, truncated, cursor } = await listObjects(env, { prefix: "mydir/" });
  */
 
 const mimeTypes = {
@@ -65,4 +66,42 @@ export const uploadObject = async (env: CloudflareBindings, file: File) => {
 
 export const deleteObject = async (env: CloudflareBindings, path: string) => {
   await env.R2_BUCKET.delete(path);
+};
+
+export interface ListObjectsOptions {
+  prefix?: string;
+  cursor?: string;
+  delimiter?: string;
+  limit?: number;
+}
+
+export interface ListObjectsResult {
+  objects: { key: string; size: number; lastModified: string; etag: string }[];
+  truncated: boolean;
+  cursor?: string;
+  delimitedPrefixes: string[];
+}
+
+export const listObjects = async (
+  env: CloudflareBindings,
+  options: ListObjectsOptions = {},
+): Promise<ListObjectsResult> => {
+  const listed = await env.R2_BUCKET.list({
+    prefix: options.prefix,
+    cursor: options.cursor,
+    delimiter: options.delimiter,
+    limit: options.limit ?? 100,
+  });
+
+  return {
+    objects: listed.objects.map((obj) => ({
+      key: obj.key,
+      size: obj.size,
+      lastModified: obj.uploaded.toISOString(),
+      etag: obj.etag,
+    })),
+    truncated: listed.truncated,
+    cursor: listed.truncated ? listed.cursor : undefined,
+    delimitedPrefixes: listed.delimitedPrefixes ?? [],
+  };
 };

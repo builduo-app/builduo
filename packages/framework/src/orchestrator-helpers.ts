@@ -40,6 +40,8 @@ export interface AIToolDefinition {
   /** UI metadata — present when the tool is an MCP App */
   _meta?: {
     ui?: { mode: "form" | "result" };
+    /** When true, this tool accepts file uploads (service has contentType: 'multipart') */
+    file?: boolean;
   };
 }
 
@@ -64,6 +66,12 @@ export function buildToolDefinitions(
     const mcp = service.exposure.mcp!;
     const parameters = zodToJsonSchema(service.inputSchema);
     const uiMode = mcp.ui?.enabled ? (mcp.ui.mode ?? "result") : undefined;
+    const acceptsFile = service.exposure.api?.contentType === "multipart";
+
+    const meta: Record<string, unknown> = {};
+    if (uiMode) meta.ui = { mode: uiMode };
+    if (acceptsFile) meta.file = true;
+
     return {
       type: "function" as const,
       function: {
@@ -71,7 +79,7 @@ export function buildToolDefinitions(
         description: mcp.description,
         parameters,
       },
-      ...(uiMode ? { _meta: { ui: { mode: uiMode } } } : {}),
+      ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
     };
   });
 }

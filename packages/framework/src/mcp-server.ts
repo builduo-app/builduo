@@ -48,14 +48,24 @@ export class McpServerAdapter {
         const customHtml = mcp.ui?.customHtml;
         const resourceUri = isApp ? `ui://${mcp.name}/app.html` : undefined;
 
+        // Detect file-accepting tools from API contentType
+        const acceptsFile = service.exposure.api?.contentType === "multipart";
+
+        // Build _meta object: ui metadata + file flag
+        const meta: Record<string, unknown> = {};
+        if (resourceUri) {
+          meta.ui = { resourceUri, mode: uiMode, ...(customHtml ? { customHtml } : {}) };
+        }
+        if (acceptsFile) {
+          meta.file = true;
+        }
+
         server.registerTool(
           mcp.name,
           {
             description: mcp.description,
             inputSchema: service.inputSchema,
-            ...(resourceUri
-              ? { _meta: { ui: { resourceUri, mode: uiMode, ...(customHtml ? { customHtml } : {}) } } }
-              : {}),
+            ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
           },
           async (args) => {
             const parseResult = await service.inputSchema.safeParseAsync(args);

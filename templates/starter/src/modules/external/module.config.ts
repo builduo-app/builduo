@@ -37,6 +37,12 @@ import { updateAuthSettings } from "./services/update-auth-settings.js";
 // ── Orchestrator Config ─────────────────────────────────────────────
 import { updateOrchestratorConfig } from "./services/update-orchestrator-config.js";
 
+// ── Storage (R2) ────────────────────────────────────────────────────
+import { listStorage } from "./services/list-storage.js";
+import { uploadStorage } from "./services/upload-storage.js";
+import { downloadStorage } from "./services/download-storage.js";
+import { deleteStorage } from "./services/delete-storage.js";
+
 export default defineModule({
   name: "external",
   description: "External API for the main app — JWKS-authenticated CRUD for users, roles, permissions, and database rows",
@@ -56,5 +62,7 @@ export default defineModule({
     getAuthSettings, updateAuthSettings,
     // Orchestrator Config
     updateOrchestratorConfig,
+    // Storage (R2)
+    listStorage, uploadStorage, downloadStorage, deleteStorage,
   ],
 });
