@@ -109,6 +109,10 @@ export type {
   BuiltApp,
 } from "./app-builder.js";
 
+// Integrations (OpenConnector client for external services)
+export { createIntegrationsClient } from "./integrations.js";
+export type { IntegrationsEnv, IntegrationsClient } from "./integrations.js";
+
 // ── Helper Functions ────────────────────────────────────────────────
 
 /**

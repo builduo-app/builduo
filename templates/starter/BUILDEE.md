@@ -1,4 +1,4 @@
-# Buildee
+# {{app_name}}
 
 Modular Cloudflare Worker application built with Hono, Drizzle ORM, and a custom service framework. Exposes services via REST API, MCP tools, cron schedules, and queues through a unified module/service architecture.
 
@@ -38,6 +38,8 @@ Secrets and env vars for local dev go in `.dev.vars` (see `.dev.vars.example`), 
 - `JWKS_URL`, `JWKS_ISSUER`, `JWKS_AUDIENCE` — external JWT verification
 - `PASSWORD_PUBLIC_KEY`, `PASSWORD_PRIVATE_KEY` — RSA-OAEP password encryption
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` — email
+- `OPEN_CONNECTOR_URL` — Base URL of the OpenConnector instance (set automatically by Builduo on deploy)
+- `OPEN_CONNECTOR_TOKEN` — Project-scoped runtime token for OpenConnector (set automatically by Builduo on deploy)
 
 ## Architecture
 
@@ -70,7 +72,7 @@ The single file that defines what the application does. Machine-editable by the 
 
 ```ts
 {
-  name: "buildee",
+  name: "{{app_name}}",
   modules: [ ... ],           // Which modules to register
   orchestrator: {
     systemPrompt: "...",      // AI system prompt
@@ -257,6 +259,7 @@ Available helpers — use these before writing your own:
 - `object-manager.ts` — R2 get/upload/delete helpers with MIME detection
 - `scraper.ts` — browser automation via Playwright + Stagehand
 - `workers-ai-client.ts` — Stagehand `LLMClient` adapter for Workers AI binding
+- `@buildee/framework` → `createIntegrationsClient(env, userId)` — OpenConnector integration calls (Gmail, Notion, Slack, etc.)
 
 ## Key Implementation Details
 
@@ -462,3 +465,62 @@ Priority: `customHtml` > `ui` schema > auto-generated form / raw JSON fallback.
 LLM tool-calling interfaces only support JSON inputs — they cannot send binary data or `multipart/form-data` requests directly. When a service accepts file uploads (images, documents, etc.) via `multipart/form-data`, the coder **must** provide an MCP UI (`ui: { enabled: true, mode: 'form' }`) with a `customHtml` form that includes `<input type="file">` fields. This allows the user to upload files through the iframe rather than relying on the orchestrator (which cannot handle binary payloads).
 
 **Rule:** Any endpoint that accepts `multipart/form-data` MUST have an accompanying MCP UI form as its primary interaction method. The orchestrator should call the tool to surface the UI, and the user completes the upload through the rendered form.
+
+
+## External Integrations (OpenConnector)
+
+Call third-party APIs (Gmail, Notion, Slack, etc.) through OpenConnector using the user's connected accounts. Each user connects their integrations in Builduo — the generated app uses them per-user automatically.
+
+### Setup
+
+No setup needed in the generated app. `OPEN_CONNECTOR_URL` and `OPEN_CONNECTOR_TOKEN` are injected automatically when the project is deployed from Builduo. Users connect their accounts via the Integrations tab in the Builduo dashboard.
+
+### Usage
+
+```ts
+import { createIntegrationsClient } from "@buildee/framework";
+
+// In a service handler:
+handler: async (ctx, input) => {
+  const oomol = createIntegrationsClient(ctx.env, ctx.user.id);
+  const threads = await oomol.gmail.search_threads({ query: input.query });
+  return { threads };
+}
+```
+
+### API Pattern
+
+`oomol.{service}.{action}(input)` calls OpenConnector's `POST /v1/actions/{service}.{action}` with the current user's connection.
+
+- `service` — Provider name (e.g. `gmail`, `notion`, `slack`, `github`)
+- `action` — Action name (e.g. `search_threads`, `create_page`, `send_message`)
+- `input` — Action-specific input object (matches the provider's schema)
+
+### Important Notes
+
+- Always pass `ctx.user.id` as the second argument — this ensures each user's request uses their own connected account. Never hardcode a user ID.
+- The user must connect the integration in Builduo first. If not connected, calls fail with a 404 error.
+- Available actions depend on the provider. Use OpenConnector's action catalog to discover available actions and their input schemas.
+- The client is stateless — create it per-request inside the handler. Do not cache across requests.
+
+### Full Service Example
+
+```ts
+import { z } from "zod";
+import { defineService } from "@buildee/framework";
+import { createIntegrationsClient } from "@buildee/framework";
+
+export const searchEmails = defineService({
+  inputSchema: z.object({ query: z.string() }),
+  outputSchema: z.object({ threads: z.array(z.unknown()) }),
+  exposure: {
+    api: { path: "/emails/search", method: "POST", auth: true },
+    mcp: { name: "search_emails", description: "Search Gmail threads" },
+  },
+  handler: async (ctx, input) => {
+    const oomol = createIntegrationsClient(ctx.env, ctx.user.id);
+    const threads = await oomol.gmail.search_threads({ query: input.query });
+    return { threads };
+  },
+});
+```
