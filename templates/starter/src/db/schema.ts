@@ -6,4 +6,5 @@
  * add a re-export line here.
  */
 export * from "./auth-schema.js";
+export * from "./oc-tokens-schema.js";
 export * from "../modules/rbac/schemas/db.js";

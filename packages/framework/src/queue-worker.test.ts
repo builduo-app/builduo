@@ -124,6 +124,76 @@ describe("QueueWorker", () => {
     errorSpy.mockRestore();
   });
 
+  it("runJob returns ok:true and runs the handler for a registered queue", async () => {
+    const handler = vi.fn(async () => ({}));
+    registry.register(makeModule("mod", [makeQueueService("run-q", handler)]));
+
+    const worker = new QueueWorker(registry, createContext);
+    const result = await worker.runJob("run-q", { a: 1 }, stubContext());
+
+    expect(result).toEqual({ ok: true, status: 200 });
+    expect(handler).toHaveBeenCalledWith(expect.anything(), { a: 1 });
+  });
+
+  it("runJob returns 404 without running any handler for an unknown queue", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const handler = vi.fn(async () => ({}));
+    registry.register(makeModule("mod", [makeQueueService("known", handler)]));
+
+    const worker = new QueueWorker(registry, createContext);
+    const result = await worker.runJob("nope", {}, stubContext());
+
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe(404);
+    expect(handler).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("runJob returns 500 with the error message when the handler throws", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const handler = vi.fn(async () => { throw new Error("run boom"); });
+    registry.register(makeModule("mod", [makeQueueService("boom-q", handler)]));
+
+    const worker = new QueueWorker(registry, createContext);
+    const result = await worker.runJob("boom-q", {}, stubContext());
+
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe(500);
+    expect(result.error).toContain("run boom");
+    errorSpy.mockRestore();
+  });
+
+  it("handleJobRequest delegates to runJob and maps outcomes to HTTP responses", async () => {
+    const handler = vi.fn(async () => ({}));
+    registry.register(makeModule("mod", [makeQueueService("http-q", handler)]));
+
+    const worker = new QueueWorker(registry, createContext);
+    const req = new Request("http://x/__jobs", {
+      method: "POST",
+      body: JSON.stringify({ handler: "http-q", payload: { z: 9 } }),
+    });
+    const res = await worker.handleJobRequest(req, {} as CloudflareBindings, { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(handler).toHaveBeenCalledWith(expect.anything(), { z: 9 });
+  });
+
+  it("handleJobRequest returns 404 for an unknown queue name", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    registry.register(makeModule("mod", [makeQueueService("known", vi.fn(async () => ({})))]));
+
+    const worker = new QueueWorker(registry, createContext);
+    const req = new Request("http://x/__jobs", {
+      method: "POST",
+      body: JSON.stringify({ handler: "missing", payload: {} }),
+    });
+    const res = await worker.handleJobRequest(req, {} as CloudflareBindings, { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext);
+
+    expect(res.status).toBe(404);
+    errorSpy.mockRestore();
+  });
+
   it("processes each message independently — one failure does not block others", async () => {
     let callCount = 0;
     const handler = vi.fn(async (_ctx: ServiceContext, input: unknown) => {

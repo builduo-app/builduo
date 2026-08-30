@@ -30,7 +30,7 @@ export class ApiRouter {
    * Services from hidden modules are registered as functional routes
    * but excluded from the OpenAPI documentation.
    */
-  buildRoutes(createContext: (c: any) => ServiceContext): OpenAPIHono {
+  buildRoutes(createContext: (c: any) => ServiceContext | Promise<ServiceContext>): OpenAPIHono {
     const app = new OpenAPIHono({
       defaultHook: (result, c) => {
         if (!result.success) {
@@ -69,7 +69,7 @@ export class ApiRouter {
   private registerService(
     app: OpenAPIHono,
     service: ServiceDefinition,
-    createContext: (c: any) => ServiceContext,
+    createContext: (c: any) => ServiceContext | Promise<ServiceContext>,
   ): void {
     const api = service.exposure.api!;
     const method = api.method.toLowerCase() as Lowercase<HttpMethod>;
@@ -270,7 +270,7 @@ export class ApiRouter {
       }
 
       try {
-        const ctx = createContext(c);
+        const ctx = await createContext(c);
         const raw = await service.handler(ctx, input);
         // Strip `ui` field from API responses — it's only for MCP App rendering
         if (raw && typeof raw === "object" && "ui" in raw) {
@@ -305,7 +305,7 @@ export class ApiRouter {
   private registerHiddenService(
     app: OpenAPIHono,
     service: ServiceDefinition,
-    createContext: (c: any) => ServiceContext,
+    createContext: (c: any) => ServiceContext | Promise<ServiceContext>,
   ): void {
     const api = service.exposure.api!;
     const method = api.method.toLowerCase() as Lowercase<HttpMethod>;
@@ -357,7 +357,7 @@ export class ApiRouter {
       }
 
       try {
-        const ctx = createContext(c);
+        const ctx = await createContext(c);
         const raw = await service.handler(ctx, parsed.data);
         if (raw && typeof raw === "object" && "ui" in raw) {
           const { ui: _, ...data } = raw as Record<string, unknown>;

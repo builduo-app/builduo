@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
 import type { DataScope } from "./rbac.js";
+import type { IntegrationsClient } from "./integrations.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
 
@@ -68,6 +69,12 @@ export interface ServiceContext {
   dataScope?: DataScope;
   /** The raw incoming Request — available when the service is invoked via HTTP */
   request?: Request;
+  /**
+   * Pre-scoped OpenConnector integrations client for the current user.
+   * Only present on authenticated HTTP requests where the user has a
+   * provisioned per-user token. Undefined for cron/queue contexts.
+   */
+  oomol?: IntegrationsClient;
   waitUntil: (promise: Promise<unknown>) => void;
   /**
    * Enqueue a message to a named queue for async processing.

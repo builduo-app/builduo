@@ -20,7 +20,7 @@ export class McpServerAdapter {
 
   constructor(
     private registry: ModuleRegistry,
-    private createContext: (c: Context) => ServiceContext,
+    private createContext: (c: Context) => ServiceContext | Promise<ServiceContext>,
   ) {}
 
   /** Store the services list for handler creation */
@@ -95,7 +95,7 @@ export class McpServerAdapter {
             }
 
             try {
-              const serviceCtx = createCtx(c);
+              const serviceCtx = await createCtx(c);
               const result = await service.handler(serviceCtx, parseResult.data);
 
               return {

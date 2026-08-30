@@ -126,6 +126,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: ^2.0.0
         version: 2.0.0
+      '@oomol-lab/connector':
+        specifier: 1.1.0
+        version: 1.1.0
       agents:
         specifier: ^0.8.7
         version: 0.8.7(@ai-sdk/react@3.0.243(react@19.2.5)(zod@4.3.6))(@babel/core@7.29.7(supports-color@10.2.2))(@babel/runtime@7.29.7)(@cloudflare/ai-chat@0.2.6)(@cloudflare/workers-types@4.20260424.1)(ai@6.0.241(zod@4.3.6))(react@19.2.5)(rolldown@1.2.4)(supports-color@10.2.2)(vite@8.2.1(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.3))(zod@4.3.6)
@@ -1558,6 +1561,10 @@ packages:
     resolution: {integrity: sha512-IYqDGiTXab6FniAgnSdZwgWbomxpy9FtYvLKs7wCUs2a8RkITG+DFGO1DM9cr+E3/RgADRpFjrKVaJ1z6sjtEg==}
     engines: {node: '>= 20.19.0'}
 
+  '@oomol-lab/connector@1.1.0':
+    resolution: {integrity: sha512-frMAmZqOla6tEkl57ogTVehcXg3XC7r89j34UCJ58/YOZ5651sj0PicxhMDrtUjS0TarT9SwcjeIN+2I52UHHQ==}
+    engines: {node: '>=18'}
+
   '@opentelemetry/api@1.9.0':
     resolution: {integrity: sha512-3giAOQvZiH5F9bMlMiv8+GSPMeqg0dbaeo58/0SlA9sxSqZhnUtxzX9/2FzyhS9sWQf5S0GJE0AKBrFqjpeYcg==}
     engines: {node: '>=8.0.0'}
@@ -2565,6 +2572,7 @@ packages:
   eslint@9.39.4:
     resolution: {integrity: sha512-XoMjdBOwe/esVgEvLmNsD3IRHkm7fbKIUGvrleloJXUZgDHig2IPWNniv+GwjyJXzuNqVjlr5+4yVUZjycJwfQ==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    deprecated: This version is no longer supported. Please see https://eslint.org/version-support for other options.
     hasBin: true
     peerDependencies:
       jiti: '*'
@@ -5129,6 +5137,8 @@ snapshots:
   '@noble/ciphers@2.2.0': {}
 
   '@noble/hashes@2.2.0': {}
+
+  '@oomol-lab/connector@1.1.0': {}
 
   '@opentelemetry/api@1.9.0': {}
 

@@ -39,7 +39,6 @@ Secrets and env vars for local dev go in `.dev.vars` (see `.dev.vars.example`), 
 - `PASSWORD_PUBLIC_KEY`, `PASSWORD_PRIVATE_KEY` — RSA-OAEP password encryption
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` — email
 - `OPEN_CONNECTOR_URL` — Base URL of the OpenConnector instance (set automatically by Builduo on deploy)
-- `OPEN_CONNECTOR_TOKEN` — Project-scoped runtime token for OpenConnector (set automatically by Builduo on deploy)
 
 ## Architecture
 
@@ -111,7 +110,7 @@ All scaffolded services include `exposure.mcp` by default. Visibility to the orc
 Injected into every handler:
 
 ```ts
-{ db, r2, ai, env, user?, waitUntil, enqueue }
+{ db, r2, ai, env, user?, oomol?, waitUntil, enqueue }
 ```
 
 - `db` — DrizzleClient (PostgresJsDatabase)
@@ -119,6 +118,7 @@ Injected into every handler:
 - `ai` — Workers AI binding
 - `env` — full CloudflareBindings
 - `user` — AuthUser (when authenticated)
+- `oomol` — pre-scoped OpenConnector integrations client for the current user (only on authenticated HTTP requests; undefined in cron/queue)
 - `enqueue(queueName, payload)` — send to a named queue
 
 ### Framework Components (`@buildee/framework`)
@@ -259,7 +259,7 @@ Available helpers — use these before writing your own:
 - `object-manager.ts` — R2 get/upload/delete helpers with MIME detection
 - `scraper.ts` — browser automation via Playwright + Stagehand
 - `workers-ai-client.ts` — Stagehand `LLMClient` adapter for Workers AI binding
-- `@buildee/framework` → `createIntegrationsClient(env, userId)` — OpenConnector integration calls (Gmail, Notion, Slack, etc.)
+- `ctx.oomol` — pre-scoped OpenConnector integrations client for the current user (Gmail, Notion, Slack, etc.); injected by the framework, only present on authenticated HTTP requests
 
 ## Key Implementation Details
 
@@ -473,24 +473,27 @@ Call third-party APIs (Gmail, Notion, Slack, etc.) through OpenConnector using t
 
 ### Setup
 
-No setup needed in the generated app. `OPEN_CONNECTOR_URL` and `OPEN_CONNECTOR_TOKEN` are injected automatically when the project is deployed from Builduo. Users connect their accounts via the Integrations tab in the Builduo dashboard.
+No setup needed in the generated app. `OPEN_CONNECTOR_URL` is injected automatically when the project is deployed from Builduo. Each user's runtime token is provisioned per-user by Builduo and injected by the framework as `ctx.oomol` — you never construct a client or pass a user ID. Users connect their accounts via the Integrations tab in the Builduo dashboard.
 
 ### Usage
 
-```ts
-import { createIntegrationsClient } from "@buildee/framework";
+Use the pre-scoped client `ctx.oomol` — it is bound to the current authenticated user's own connections. Do not construct a client and do not pass a user ID; the framework wires it to the session-verified user.
 
+```ts
 // In a service handler:
 handler: async (ctx, input) => {
-  const oomol = createIntegrationsClient(ctx.env, ctx.user.id);
-  const threads = await oomol.gmail.search_threads({ query: input.query });
+  if (!ctx.oomol) {
+    // No authenticated user / integrations unavailable (e.g. cron, queue).
+    throw new Error("Integrations require an authenticated request");
+  }
+  const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
   return { threads };
 }
 ```
 
 ### API Pattern
 
-`oomol.{service}.{action}(input)` calls OpenConnector's `POST /v1/actions/{service}.{action}` with the current user's connection.
+`ctx.oomol.{service}.{action}(input)` calls OpenConnector's `POST /v1/actions/{service}.{action}` with the current user's connection.
 
 - `service` — Provider name (e.g. `gmail`, `notion`, `slack`, `github`)
 - `action` — Action name (e.g. `search_threads`, `create_page`, `send_message`)
@@ -498,17 +501,16 @@ handler: async (ctx, input) => {
 
 ### Important Notes
 
-- Always pass `ctx.user.id` as the second argument — this ensures each user's request uses their own connected account. Never hardcode a user ID.
-- The user must connect the integration in Builduo first. If not connected, calls fail with a 404 error.
+- Integrations are per-user and only available on authenticated HTTP requests (`ctx.user` present). `ctx.oomol` is `undefined` in cron and queue contexts — guard for it before use.
+- Never construct an integrations client and never pass a user ID. The framework binds `ctx.oomol` to the session/JWKS-verified user, so a request cannot act on another user's connections.
+- The user must connect the integration in Builduo first. If not connected, calls fail (e.g. a 404 error).
 - Available actions depend on the provider. Use OpenConnector's action catalog to discover available actions and their input schemas.
-- The client is stateless — create it per-request inside the handler. Do not cache across requests.
 
 ### Full Service Example
 
 ```ts
 import { z } from "zod";
 import { defineService } from "@buildee/framework";
-import { createIntegrationsClient } from "@buildee/framework";
 
 export const searchEmails = defineService({
   inputSchema: z.object({ query: z.string() }),
@@ -518,8 +520,8 @@ export const searchEmails = defineService({
     mcp: { name: "search_emails", description: "Search Gmail threads" },
   },
   handler: async (ctx, input) => {
-    const oomol = createIntegrationsClient(ctx.env, ctx.user.id);
-    const threads = await oomol.gmail.search_threads({ query: input.query });
+    if (!ctx.oomol) throw new Error("Integrations require an authenticated request");
+    const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
     return { threads };
   },
 });

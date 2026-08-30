@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { z } from "zod";
 import { Hono } from "hono";
 import type { MiddlewareHandler, Context } from "hono";
 import type { ModuleConfig } from "./types.js";
@@ -234,13 +235,36 @@ export class AppBuilder {
       return createServiceContext(env, ctx);
     }
 
-    function contextFromHono(c: Context): ServiceContext {
+    async function contextFromHono(c: Context): Promise<ServiceContext> {
       const env = c.env as CloudflareBindings;
       const execCtx = c.executionCtx as ExecutionContext;
       const user = AuthMiddleware.getUserFromContext(c);
       const dataScope = RbacMiddleware.getDataScope(c);
       const db = (c as any).get("db") as DrizzleClient | null ?? null;
-      return createServiceContext(env, execCtx, { db, user, request: c.req.raw, dataScope });
+
+      // Single choke point: look up the per-user OC token keyed by the
+      // session/JWKS-verified user. userId comes ONLY from the verified
+      // context here — handler code never supplies it.
+      let ocToken: string | undefined;
+      if (user?.id && db) {
+        try {
+          const result = (await db.execute(
+            sql`SELECT token FROM oc_tokens WHERE user_id = ${user.id}`,
+          )) as unknown as Array<{ token: string }>;
+          ocToken = result[0]?.token;
+        } catch {
+          // No oc_tokens table (older projects) or lookup failure → no oomol client.
+          ocToken = undefined;
+        }
+      }
+
+      return createServiceContext(env, execCtx, {
+        db,
+        user,
+        request: c.req.raw,
+        dataScope,
+        ocToken,
+      });
     }
 
     // ── Shadow-user upsert for JWKS-authenticated requests ──────
@@ -526,6 +550,81 @@ export class AppBuilder {
       });
 
       return c.json({ key, name: file.name, size: file.size, mimeType: file.type });
+    });
+
+    // ── OpenConnector per-user token ingest (from Builduo) ────────
+    // The user is identified ONLY by the JWKS-verified claims.sub — never
+    // from the request body — so a project owner cannot forge another
+    // member's token row.
+    const ocTokenBody = z.object({ token: z.string().min(1) });
+
+    app.post("/api/external/oc-tokens", async (c) => {
+      const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+      if (!claims) return c.json({ error: "Unauthorized" }, 401);
+
+      const parsed = ocTokenBody.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
+      const { token } = parsed.data;
+
+      const db = (c as any).get("db") as DrizzleClient | null ?? null;
+      if (!db) return c.json({ error: "Database not configured" }, 500);
+
+      await db.execute(sql`
+        INSERT INTO oc_tokens (user_id, token, updated_at)
+        VALUES (${claims.sub}, ${token}, NOW())
+        ON CONFLICT (user_id) DO UPDATE SET token = ${token}, updated_at = NOW()
+      `);
+
+      return c.json({ success: true });
+    });
+
+    app.delete("/api/external/oc-tokens", async (c) => {
+      const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+      if (!claims) return c.json({ error: "Unauthorized" }, 401);
+
+      const db = (c as any).get("db") as DrizzleClient | null ?? null;
+      if (!db) return c.json({ error: "Database not configured" }, 500);
+
+      await db.execute(sql`DELETE FROM oc_tokens WHERE user_id = ${claims.sub}`);
+
+      return c.json({ success: true });
+    });
+
+    // ── Orchestrator-scheduled task runner (from Builduo) ─────────
+    // Runs a named queue-service handler AS the JWKS-verified user, so the
+    // handler's ctx.user / ctx.oomol resolve to that user. Called by Builduo's
+    // RunProjectTask job when a scheduled task fires. The user is identified
+    // ONLY by claims.sub — the context is built via contextFromHono.
+    const runJobBody = z.object({
+      handler: z.string().min(1),
+      payload: z.record(z.string(), z.unknown()).optional(),
+    });
+
+    app.post("/api/external/run-job", async (c) => {
+      const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+      if (!claims) return c.json({ error: "Unauthorized" }, 401);
+
+      const parsed = runJobBody.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
+
+      const ctx = await contextFromHono(c);
+      const result = await queueWorker.runJob(parsed.data.handler, parsed.data.payload ?? {}, ctx);
+
+      if (result.ok) return c.json({ success: true });
+      return c.json({ error: result.error }, result.status as 404 | 500);
+    });
+
+    // ── Queue-services listing (for eager handler validation) ─────
+    // Queue-only services are NOT part of the MCP surface, so the orchestrator
+    // can't discover their names via /mcp. This lets Builduo validate a
+    // `handler` name at schedule-creation time.
+    app.get("/api/external/queue-services", async (c) => {
+      const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+      if (!claims) return c.json({ error: "Unauthorized" }, 401);
+
+      return c.json({
+        services: registry.getQueueServices().map((s) => s.exposure.queue!.name),
+      });
     });
 
     // ── API Routes ────────────────────────────────────────────────
