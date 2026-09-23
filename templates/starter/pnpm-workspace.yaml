@@ -1,5 +1,5 @@
 packages:
-  - "../v2-projects/packages/*"
+  - "../../v2-projects/packages/framework"
   - "project"
 allowBuilds:
   '@google/genai': true
