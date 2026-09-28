@@ -35,6 +35,7 @@
     "hono": "^4.12.23",
     "jsonc-parser": "^3.3.1",
     "postgres": "^3.4.9",
+    "tsx": "^4.23.15",
     "worker-mailer": "^1.2.1",
     "workers-ai-provider": "^3.1.8",
     "zod": "^4.3.6",
