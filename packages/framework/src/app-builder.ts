@@ -382,41 +382,59 @@ export class AppBuilder {
       });
 
       // Intercept email/password requests to decrypt the password before
-      // forwarding to the auth handler
+      // forwarding to the auth handler.
+      //
+      // ponytail: we only touch the body for the two POST email-auth routes.
+      // For everything else (session, sign-out, GET, OAuth callbacks) we forward
+      // c.req.raw UNTOUCHED — reading its body here would lock the stream and
+      // break better-auth with "ReadableStream is currently locked to a reader".
       app.on(["GET", "POST"], "/api/auth/*", async (c) => {
         const auth = createAuth(c.env);
         const privateKeyRaw = (c.env as any).PASSWORD_PRIVATE_KEY;
 
-        // If this is a sign-up or sign-in email request with an encrypted password, decrypt it
         const url = new URL(c.req.url);
         const isEmailAuth =
           url.pathname === "/api/auth/sign-up/email" ||
           url.pathname === "/api/auth/sign-in/email";
 
-        if (isEmailAuth && c.req.method === "POST" && privateKeyRaw && decryptPassword) {
+        // Not an encryptable email-auth POST → forward the original request as-is.
+        if (!(isEmailAuth && c.req.method === "POST" && privateKeyRaw && decryptPassword)) {
+          return auth.handler(c.req.raw);
+        }
+
+        // From here we must read the body, so we can no longer forward c.req.raw
+        // (its stream gets consumed). Rebuild a fresh Request from the parsed body.
+        // Headers are untouched above, so c.req.raw.headers is still safe to reuse.
+        let body: any;
+        try {
+          body = await c.req.json();
+        } catch {
+          // Empty/invalid JSON — nothing to decrypt and the stream is now spent.
+          // Forward with no body rather than handing over a locked raw request.
+          return auth.handler(
+            new Request(c.req.raw.url, { method: c.req.raw.method, headers: c.req.raw.headers }),
+          );
+        }
+
+        if (body?.password && body?.encrypted) {
           try {
-            const body = await c.req.json();
-            if (body.password && body.encrypted) {
-              const privateKey = JSON.parse(privateKeyRaw);
-              const decryptedPassword = await decryptPassword(body.password, privateKey);
-              // Rebuild the request with the decrypted password
-              const { encrypted, ...rest } = body;
-              const newBody = { ...rest, password: decryptedPassword };
-              const newRequest = new Request(c.req.raw.url, {
-                method: c.req.raw.method,
-                headers: c.req.raw.headers,
-                body: JSON.stringify(newBody),
-              });
-              return auth.handler(newRequest);
-            }
+            const privateKey = JSON.parse(privateKeyRaw);
+            body.password = await decryptPassword(body.password, privateKey);
           } catch (e) {
-            // If decryption fails, fall through to normal handling
-            // (supports non-encrypted clients as fallback)
+            // Decryption/key failure — forward the payload unchanged (minus the
+            // flag) so a non-encrypted fallback client still works.
             console.error("Password decryption failed:", e);
           }
         }
 
-        return auth.handler(c.req.raw);
+        const { encrypted, ...rest } = body;
+        return auth.handler(
+          new Request(c.req.raw.url, {
+            method: c.req.raw.method,
+            headers: c.req.raw.headers,
+            body: JSON.stringify(rest),
+          }),
+        );
       });
     }
 
