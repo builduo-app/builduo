@@ -660,15 +660,19 @@ export class AppBuilder {
 
     // ── MCP Endpoint ──────────────────────────────────────────────
 
-    if (features.mcp && createAuth) {
+    if (features.mcp) {
       app.all("/mcp", async (c, next) => {
-        // Try session auth first (standard MCP OAuth flow)
-        const auth = createAuth(c.env);
-        const session = await auth.api.getSession({ headers: c.req.raw.headers });
+        // Try session auth first (standard MCP OAuth flow).
+        // Skipped when auth is disabled (no createAuth) — JWKS still works below,
+        // so Builduo can reach MCP even on auth-less projects.
+        if (createAuth) {
+          const auth = createAuth(c.env);
+          const session = await auth.api.getSession({ headers: c.req.raw.headers });
 
-        if (session?.user) {
-          (c as any).set("authUser", { ...session.user, authSource: "session" });
-          return next();
+          if (session?.user) {
+            (c as any).set("authUser", { ...session.user, authSource: "session" });
+            return next();
+          }
         }
 
         // Fall back to JWKS Bearer token (Builduo calling MCP)

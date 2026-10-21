@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { ServiceError, defineService } from "@buildee/framework";
-import { users } from "../../rbac/schemas/db.js";
+import { users } from "../../../db/auth-schema.js";
 
 export const updateUser = defineService({
   inputSchema: z.object({

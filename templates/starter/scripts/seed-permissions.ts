@@ -99,6 +99,17 @@ async function main() {
   const sql = postgres(databaseUrl, { max: 1 });
   const db = drizzle(sql);
 
+  // RBAC may be disabled for this project — if the tables don't exist there's
+  // nothing to seed. Skip gracefully rather than crashing.
+  const [{ exists: rbacEnabled }] = await sql<{ exists: boolean }[]>`
+    SELECT to_regclass('public.roles') IS NOT NULL AS exists
+  `;
+  if (!rbacEnabled) {
+    console.log("ℹ️  RBAC tables not found — RBAC is disabled for this project. Nothing to seed.\n");
+    await sql.end();
+    process.exit(0);
+  }
+
   try {
     console.log("🌱 Seeding permissions...\n");
 

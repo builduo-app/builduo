@@ -501,6 +501,38 @@ function readWranglerConfig() {
   };
 }
 
+// ── Feature Flags ───────────────────────────────────────────────────
+
+/**
+ * Read the `features` object from src/app.config.ts so the dashboard knows
+ * which subsystems (auth, rbac, mcp, chat, externalApi) a project exposes.
+ */
+function readFeatures(): Record<string, boolean> {
+  const configPath = join(ROOT, "src", "app.config.ts");
+  if (!existsSync(configPath)) return {};
+  const source = readFileSync(configPath, "utf-8");
+
+  // Match the first `features` object literal (the runtime const, not the type).
+  const idx = source.search(/features\s*=\s*\{/);
+  if (idx === -1) return {};
+  const start = source.indexOf("{", idx);
+  let depth = 0;
+  let end = start;
+  for (let i = start; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}") depth--;
+    if (depth === 0) { end = i + 1; break; }
+  }
+
+  const parsed = parseObjectLiteral(source.slice(start, end));
+  // Keep only boolean flags — the parser tolerates other junk.
+  const features: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    if (typeof v === "boolean") features[k] = v;
+  }
+  return features;
+}
+
 // ── Aggregate ───────────────────────────────────────────────────────
 
 /** Modules excluded from the public OpenAPI spec */
@@ -563,6 +595,7 @@ function main() {
   const result = {
     name: "buildee",
     generatedAt: new Date().toISOString(),
+    features: readFeatures(),
     modules: publicModules,
     packages,
     env,

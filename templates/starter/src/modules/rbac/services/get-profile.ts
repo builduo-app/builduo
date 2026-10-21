@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { ServiceError, defineService } from "@buildee/framework";
-import { users, userRoles, roles } from "../schemas/db.js";
+import { users } from "../../../db/auth-schema.js";
+import { userRoles, roles } from "../schemas/db.js";
 
 /**
  * Get current user's profile — GET /api/me

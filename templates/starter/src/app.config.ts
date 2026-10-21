@@ -11,13 +11,14 @@
  * To toggle features: flip booleans in `features`.
  */
 
+import { defineModule } from "@buildee/framework";
 import type { ModuleConfig } from "@buildee/framework";
 
 // ── Module Imports ──────────────────────────────────────────────────
 // Each module is imported here and listed in the modules array below.
 // The scaffold and install scripts append to this section automatically.
 import rbacModule from "./modules/rbac/module.config.js";
-import externalModule from "./modules/external/module.config.js";
+import externalModule, { externalRbacServices } from "./modules/external/module.config.js";
 import mainTelegramModule from "./modules/main-telegram/module.config.js";
 
 // ── Configuration ───────────────────────────────────────────────────
@@ -49,17 +50,35 @@ export interface AppConfig {
     chat: boolean;
     /** Mount /api/auth/* and auth pages (/login, /signup) */
     auth: boolean;
+    /** Enable role-based access control (RBAC module, tables, and permission enforcement) */
+    rbac: boolean;
   };
 }
+
+// Feature flags — Builduo may rewrite these per project.
+const features = {
+  mcp: true,
+  externalApi: true,
+  chat: true,
+  auth: true,
+  rbac: true,
+};
+
+// When RBAC is off, drop the RBAC module and the RBAC-dependent external
+// services (they read the RBAC tables). Those services stay on the "external"
+// module to keep its OpenAPI-hidden, JWKS-only exposure.
+const modules: ModuleConfig[] = [
+  ...(features.rbac ? [rbacModule] : []),
+  features.rbac
+    ? defineModule({ ...externalModule, services: [...externalModule.services, ...externalRbacServices] })
+    : externalModule,
+  mainTelegramModule,
+];
 
 const config: AppConfig = {
   name: "buildee",
 
-  modules: [
-    rbacModule,
-    externalModule,
-    mainTelegramModule,
-  ],
+  modules,
 
   orchestrator: {
     systemPrompt: [
@@ -72,12 +91,7 @@ const config: AppConfig = {
     maxToolRounds: 10,
   },
 
-  features: {
-    mcp: true,
-    externalApi: true,
-    chat: true,
-    auth: true,
-  },
+  features,
 };
 
 export default config;

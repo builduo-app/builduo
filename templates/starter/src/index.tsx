@@ -54,8 +54,10 @@ const { app, scheduled, queue } = new AppBuilder().build({
   // Client-side password encryption support
   decryptPassword,
 
-  // RBAC permission resolver
-  permissionResolver,
+  // RBAC permission resolver — only wired when RBAC is enabled.
+  // When omitted, the framework disables RBAC middleware and routes that
+  // declare a `permission` fall back to auth-only.
+  permissionResolver: appConfig.features.rbac ? permissionResolver : undefined,
 
   // Renderer + auth pages
   renderer: renderer,

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { ServiceError, defineService } from "@buildee/framework";
-import { users, roles, userRoles } from "../schemas/db.js";
+import { users } from "../../../db/auth-schema.js";
+import { roles, userRoles } from "../schemas/db.js";
 
 /**
  * Assign a role to a user — POST /api/rbac/users/roles

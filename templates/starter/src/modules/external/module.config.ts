@@ -1,4 +1,5 @@
 import { defineModule } from "@buildee/framework";
+import type { ServiceDefinition } from "@buildee/framework";
 
 // ── User CRUD ───────────────────────────────────────────────────────
 import { createUser } from "./services/create-user.js";
@@ -43,19 +44,26 @@ import { uploadStorage } from "./services/upload-storage.js";
 import { downloadStorage } from "./services/download-storage.js";
 import { deleteStorage } from "./services/delete-storage.js";
 
+/**
+ * External services that read the RBAC tables. app.config.ts appends these
+ * to the external module only when RBAC is enabled; see there for why.
+ */
+export const externalRbacServices: ServiceDefinition[] = [
+  // Roles
+  createRole, getRole, updateRole, deleteRole, listRoles,
+  // Assignments
+  unassignRole, unassignPermission, listUserRoles, listRolePermissions,
+  listPermissions, assignPermission, assignRole,
+];
+
 export default defineModule({
   name: "external",
-  description: "External API for the main app — JWKS-authenticated CRUD for users, roles, permissions, and database rows",
+  description: "External API for the main app — JWKS-authenticated CRUD for users and database rows",
   env: [],
   dependencies: [],
   services: [
-    // Users
+    // Users (backed by better-auth's user table — independent of RBAC)
     createUser, listUsers, getUser, updateUser, deleteUser,
-    // Roles
-    createRole, getRole, updateRole, deleteRole, listRoles,
-    // Assignments
-    unassignRole, unassignPermission, listUserRoles, listRolePermissions,
-    listPermissions, assignPermission, assignRole,
     // Generic DB
     queryRows, insertRow, updateRow, deleteRow, listTables,
     // Auth Settings

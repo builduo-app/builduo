@@ -64,3 +64,13 @@ export const verification = pgTable("verifications", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Alias of the better-auth `user` table under the plural name `users`.
+ *
+ * better-auth owns this table; RBAC and the external user-management API
+ * both reference the same physical table. The alias lives here (not in the
+ * rbac module) so that user management stays available even when RBAC is
+ * disabled for a project.
+ */
+export { user as users };

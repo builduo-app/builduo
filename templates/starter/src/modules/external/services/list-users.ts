@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { defineService } from "@buildee/framework";
 import type { UiSchema } from "@buildee/framework";
-import { users } from "../../rbac/schemas/db.js";
+import { users } from "../../../db/auth-schema.js";
 
 export const listUsers = defineService({
   inputSchema: z.object({}),

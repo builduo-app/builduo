@@ -1,11 +1,9 @@
 import { pgTable, uuid, varchar, text, timestamp, primaryKey } from "drizzle-orm/pg-core";
 import { user } from "../../../db/auth-schema.js";
 
-/**
- * Re-export the better-auth user table so RBAC references the same table.
- * No separate "users" definition needed — better-auth owns the schema.
- */
-export { user as users } from "../../../db/auth-schema.js";
+// NOTE: the `users` alias (better-auth's user table) lives in db/auth-schema.ts
+// so user management works even when RBAC is disabled. RBAC's FK references
+// still point at the same `user` table imported above.
 
 /** Roles table — stores role definitions */
 export const roles = pgTable("roles", {
