@@ -1,6 +1,7 @@
 import type { MiddlewareHandler, Context } from "hono";
-import { JwksClient, JwksError } from "./jwks.js";
+import { JwksError } from "./jwks.js";
 import type { JwtClaims } from "./jwks.js";
+import { BuilduoTokenVerifier } from "./token-verifier.js";
 
 // ── Auth Source ─────────────────────────────────────────────────────
 
@@ -55,6 +56,8 @@ export interface DualAuthJwksConfig {
   issuer?: string;
   /** Expected `aud` claim. If set, tokens with a different audience are rejected. */
   audience?: string;
+  /** JWKS for Builduo API tokens; defaults to api-token-jwks.json next to jwksUrl */
+  apiTokenJwksUrl?: string;
   /** JWKS cache TTL in ms. Defaults to 10 minutes. */
   cacheTtlMs?: number;
 }
@@ -78,18 +81,11 @@ const AUTH_USER_KEY = "authUser";
  */
 export class AuthMiddleware {
   private auth: BetterAuthAPI;
-  private jwksClient: JwksClient | null = null;
-  private jwksConfig: DualAuthJwksConfig | null = null;
+  private verifier: BuilduoTokenVerifier | null = null;
 
   constructor(auth: BetterAuthAPI, jwksConfig?: DualAuthJwksConfig) {
     this.auth = auth;
-    if (jwksConfig) {
-      this.jwksConfig = jwksConfig;
-      this.jwksClient = new JwksClient({
-        jwksUrl: jwksConfig.jwksUrl,
-        cacheTtlMs: jwksConfig.cacheTtlMs,
-      });
-    }
+    if (jwksConfig) this.configureJwks(jwksConfig);
   }
 
   /**
@@ -97,11 +93,34 @@ export class AuthMiddleware {
    * available at construction time, e.g. in Cloudflare Workers).
    */
   configureJwks(config: DualAuthJwksConfig): void {
-    this.jwksConfig = config;
-    this.jwksClient = new JwksClient({
-      jwksUrl: config.jwksUrl,
-      cacheTtlMs: config.cacheTtlMs,
+    this.verifier = new BuilduoTokenVerifier(config);
+  }
+
+  /** True once JWKS verification is configured. */
+  get hasJwks(): boolean {
+    return this.verifier !== null;
+  }
+
+  /**
+   * Verify a Builduo-issued Bearer token (request token or API token) and build the
+   * AuthUser for it. `env` supplies API_TOKEN_IDS, the allowlist of active API tokens.
+   * Throws JwksError when the token is invalid, revoked, or for another app.
+   */
+  async verifyToken(token: string, env: unknown): Promise<AuthUser> {
+    if (!this.verifier) throw new JwksError("JWKS_NOT_CONFIGURED", "JWKS is not configured");
+    const claims = await this.verifier.verify(token, {
+      apiTokenIds: (env as Record<string, unknown> | undefined)?.API_TOKEN_IDS,
+      allowApiTokens: true,
     });
+    return {
+      id: claims.sub,
+      email: (claims.email as string) || "",
+      name: (claims.name as string) || undefined,
+      authSource: "jwks",
+      jwksPermissions: claims.permissions ?? [],
+      projectId: claims.projectId,
+      jwksClaims: claims,
+    };
   }
 
   /**
@@ -136,38 +155,12 @@ export class AuthMiddleware {
 
       const token = bearerToken || queryToken;
 
-      if (token && this.jwksClient) {
+      if (token && this.verifier) {
 
         try {
-          const claims = await this.jwksClient.verify(token);
-
-          // Validate issuer
-          if (this.jwksConfig?.issuer && claims.iss !== this.jwksConfig.issuer) {
-            return c.json(
-              { error: "INVALID_ISSUER", message: "Token issuer mismatch" },
-              401,
-            );
-          }
-
-          // Validate audience
-          if (this.jwksConfig?.audience && claims.aud !== this.jwksConfig.audience) {
-            return c.json(
-              { error: "INVALID_AUDIENCE", message: "Token audience mismatch" },
-              401,
-            );
-          }
-
-          // Synthesize an AuthUser from JWT claims
-          const user: AuthUser = {
-            id: claims.sub,
-            email: (claims.email as string) || "",
-            name: (claims.name as string) || undefined,
-            authSource: "jwks",
-            jwksPermissions: claims.permissions ?? [],
-            projectId: claims.projectId,
-            jwksClaims: claims,
-          };
-
+          // Issuer/audience, and for API tokens the active-token allowlist, are
+          // checked inside verifyToken (see BuilduoTokenVerifier).
+          const user = await this.verifyToken(token, c.env);
           c.set(AUTH_USER_KEY, user);
           return next();
         } catch (err) {

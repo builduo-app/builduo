@@ -468,6 +468,7 @@ export class AppBuilder {
             jwksUrl,
             issuer: (c.env as any).JWKS_ISSUER,
             audience: (c.env as any).JWKS_AUDIENCE,
+            apiTokenJwksUrl: (c.env as any).API_TOKEN_JWKS_URL,
           });
         }
         jwksConfigured = true;
@@ -506,10 +507,12 @@ export class AppBuilder {
         }
 
         if (!jwksAuth) {
+          // Builduo-only admin channel: user-created API tokens are not accepted here
           jwksAuth = new JwksAuthMiddleware({
             jwksUrl,
             issuer: (env as any).JWKS_ISSUER,
             audience: (env as any).JWKS_AUDIENCE,
+            apiTokenJwksUrl: (env as any).API_TOKEN_JWKS_URL,
           });
         }
 
@@ -678,18 +681,10 @@ export class AppBuilder {
         // Fall back to JWKS Bearer token (Builduo calling MCP)
         const authHeader = c.req.header("Authorization");
         const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
-        if (token && authMiddleware["jwksClient"]) {
+        if (token && authMiddleware.hasJwks) {
           try {
-            const claims = await authMiddleware["jwksClient"].verify(token);
-            const jwksUser: AuthUser = {
-              id: claims.sub,
-              email: (claims.email as string) || "",
-              name: (claims.name as string) || undefined,
-              authSource: "jwks",
-              jwksPermissions: claims.permissions ?? [],
-              projectId: claims.projectId,
-              jwksClaims: claims,
-            };
+            // Same checks as API routes: issuer/audience, API-token allowlist
+            const jwksUser = await authMiddleware.verifyToken(token, c.env);
             (c as any).set("authUser", jwksUser);
 
             const db = (c as any).get("db") as DrizzleClient | null ?? null;

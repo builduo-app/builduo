@@ -78,6 +78,8 @@ export { JwksClient, JwksError } from "./jwks.js";
 export type { JsonWebKeyRSA, JwksResponse, JwtClaims, JwksClientOptions } from "./jwks.js";
 export { JwksAuthMiddleware } from "./jwks-auth.js";
 export type { JwksAuthOptions } from "./jwks-auth.js";
+export { BuilduoTokenVerifier, API_TOKEN_KID_PREFIX, parseTokenIds } from "./token-verifier.js";
+export type { TokenVerifierOptions, VerifyOptions } from "./token-verifier.js";
 
 // UI Schema (declarative UI returned by tool handlers)
 export { parseUiSchema, uiComponentSchema, uiActionSchema } from "./ui-schema.js";

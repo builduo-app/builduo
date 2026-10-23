@@ -1,6 +1,7 @@
 import type { MiddlewareHandler, Context } from "hono";
-import { JwksClient, JwksError } from "./jwks.js";
+import { JwksError } from "./jwks.js";
 import type { JwtClaims } from "./jwks.js";
+import { BuilduoTokenVerifier } from "./token-verifier.js";
 
 // ── Hono context key ────────────────────────────────────────────────
 
@@ -15,6 +16,13 @@ export interface JwksAuthOptions {
   issuer?: string;
   /** Expected `aud` claim. If set, tokens with a different audience are rejected. */
   audience?: string;
+  /** JWKS for Builduo API tokens; defaults to api-token-jwks.json next to jwksUrl */
+  apiTokenJwksUrl?: string;
+  /**
+   * Accept user-created API tokens. Off by default: endpoints behind this middleware
+   * (e.g. /api/external/*) are Builduo's own admin channel.
+   */
+  allowApiTokens?: boolean;
   /** JWKS cache TTL in ms. Defaults to 10 minutes. */
   cacheTtlMs?: number;
 }
@@ -35,17 +43,12 @@ export interface JwksAuthOptions {
  * ```
  */
 export class JwksAuthMiddleware {
-  private client: JwksClient;
-  private issuer?: string;
-  private audience?: string;
+  private verifier: BuilduoTokenVerifier;
+  private allowApiTokens: boolean;
 
   constructor(options: JwksAuthOptions) {
-    this.client = new JwksClient({
-      jwksUrl: options.jwksUrl,
-      cacheTtlMs: options.cacheTtlMs,
-    });
-    this.issuer = options.issuer;
-    this.audience = options.audience;
+    this.verifier = new BuilduoTokenVerifier(options);
+    this.allowApiTokens = options.allowApiTokens ?? false;
   }
 
   /**
@@ -70,23 +73,11 @@ export class JwksAuthMiddleware {
       const token = authHeader.slice(7);
 
       try {
-        const claims = await this.client.verify(token);
-
-        // Validate issuer
-        if (this.issuer && claims.iss !== this.issuer) {
-          return c.json(
-            { error: "INVALID_ISSUER", message: "Token issuer mismatch" },
-            401,
-          );
-        }
-
-        // Validate audience
-        if (this.audience && claims.aud !== this.audience) {
-          return c.json(
-            { error: "INVALID_AUDIENCE", message: "Token audience mismatch" },
-            401,
-          );
-        }
+        // Issuer/audience (and API-token rules) are checked by the verifier
+        const claims = await this.verifier.verify(token, {
+          apiTokenIds: (c.env as Record<string, unknown> | undefined)?.API_TOKEN_IDS,
+          allowApiTokens: this.allowApiTokens,
+        });
 
         c.set(JWKS_USER_KEY, claims);
         await next();
