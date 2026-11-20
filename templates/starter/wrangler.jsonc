@@ -9,18 +9,6 @@
     "binding": "ASSETS",
     "not_found_handling": "none",
   },
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "ORCHESTRATOR",
-        "class_name": "OrchestratorAgent",
-      },
-      {
-        "name": "WS_SERVICES",
-        "class_name": "WebSocketServiceDO",
-      },
-    ],
-  },
   "r2_buckets": [
     {
       "binding": "R2_BUCKET",
@@ -51,21 +39,5 @@
   },
   "ai": {
     "binding": "AI",
-  },
-  "services": [
-    {
-      "binding": "WORKER",
-      "service": "buildee"
-    }
-  ],
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_classes": ["WebSocketServiceDO"],
-    },
-    {
-      "tag": "v2",
-      "new_sqlite_classes": ["OrchestratorAgent"],
-    },
-  ],
+  }
 }

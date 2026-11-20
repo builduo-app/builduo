@@ -12,7 +12,6 @@ export type {
   ModuleConfig,
   EnvDeclaration,
   DependencyDeclaration,
-  WebSocketHandler,
 } from "./types.js";
 
 export { ValidationError, ServiceError } from "./types.js";
@@ -49,15 +48,6 @@ export type { PermissionResolver, DataScope, ResolvedPermission } from "./rbac.j
 // File upload Zod helper
 export { zFile } from "./zod-file.js";
 export type { ZFileOptions } from "./zod-file.js";
-
-// Transport Layer
-export { TransportLayer } from "./transport.js";
-export type { TransportLayerOptions } from "./transport.js";
-
-// AI Orchestrator helpers (no cloudflare:workers dependency)
-export { buildToolDefinitions } from "./orchestrator-helpers.js";
-export type { AIToolDefinition } from "./orchestrator-helpers.js";
-export type { OrchestratorAgentConfig } from "./orchestrator-agent.js";
 
 // Database Layer
 export { createDrizzleClient, aggregateSchemas } from "./database.js";
@@ -103,7 +93,6 @@ export { AppBuilder } from "./app-builder.js";
 export type {
   AppBuilderConfig,
   AppFeatures,
-  AppOrchestratorConfig,
   AuthHandler,
   CreateAuthFn,
   DecryptPasswordFn,

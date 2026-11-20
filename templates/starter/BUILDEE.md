@@ -24,9 +24,6 @@ Run `pnpm run cf-typegen` after editing `wrangler.jsonc` to regenerate the type 
 - `AI` — Workers AI
 - `BROWSER` — Browser Rendering (Playwright / Stagehand)
 - `ASSETS` — Static assets served from `./public`
-- `WORKER` — Self-referential service binding (name must match wrangler `"name"` field)
-- `ORCHESTRATOR` — Durable Object (`AIOrchestratorDO`)
-- `WS_SERVICES` — Durable Object (`WebSocketServiceDO`)
 
 Secrets and env vars for local dev go in `.dev.vars` (see `.dev.vars.example`), NOT in `wrangler.jsonc`:
 
@@ -73,16 +70,10 @@ The single file that defines what the application does. Machine-editable by the 
 {
   name: "{{app_name}}",
   modules: [ ... ],           // Which modules to register
-  orchestrator: {
-    systemPrompt: "...",      // AI system prompt
-    model: "...",             // Workers AI model
-    maxToolRounds: 10,        // Max tool-call loops
-  },
   features: {
     mcp: true,                // /mcp endpoint
-    mcpTools: ["tool_a", "tool_b"],  // Allowlist — only these tools exposed to orchestrator + /mcp. Omit to expose all.
+    mcpTools: ["tool_a", "tool_b"],  // Allowlist — only these tools exposed on /mcp. Omit to expose all.
     externalApi: true,        // /api/external/* routes
-    chat: true,               // /chat WebSocket endpoint
     auth: true,               // /api/auth/* + login/signup pages
   },
 }
@@ -101,9 +92,8 @@ Every service uses `defineService()` from `@buildee/framework` with:
   - `schedule` — cron trigger
   - `queue` — queue worker (name, batchSize, retries)
 - `handler(ctx, input)` — receives `ServiceContext` and validated input
-- `websocket` — optional WebSocket lifecycle callbacks
 
-All scaffolded services include `exposure.mcp` by default. Visibility to the orchestrator and `/mcp` endpoint is controlled by the `features.mcpTools` allowlist in `app.config.ts`. If `mcpTools` is omitted, all MCP-capable services are exposed. If it's an array, only the listed tool names are active.
+All scaffolded services include `exposure.mcp` by default. Visibility on the `/mcp` endpoint is controlled by the `features.mcpTools` allowlist in `app.config.ts`. If `mcpTools` is omitted, all MCP-capable services are exposed. If it's an array, only the listed tool names are active.
 
 ### ServiceContext
 
@@ -130,9 +120,6 @@ Injected into every handler:
 - `QueueWorker` — routes queue batches to registered handlers
 - `AuthMiddleware` — better-auth session enforcement
 - `RbacMiddleware` — permission checks via `PermissionResolver` interface
-- `TransportLayer` — HTTP/WebSocket transport abstraction
-- `AIOrchestratorDO` — Durable Object for AI tool orchestration
-- `WebSocketServiceDO` — generic Durable Object for WebSocket services
 
 ### Auth Flow
 
@@ -385,7 +372,7 @@ const ui: UiSchema = {
 
 ### Form Mode (`mode: 'form'`)
 
-Shows the UI **before** tool execution so the user fills input via the iframe instead of the orchestrator asking in chat.
+Shows the UI **before** tool execution so the user fills input via the iframe instead of the AI client asking for it in conversation.
 
 ```typescript
 exposure: {
@@ -398,7 +385,7 @@ exposure: {
 ```
 
 When `mode: 'form'`:
-- The orchestrator does NOT execute the handler. It returns immediately with a signal.
+- The server does NOT run the handler on that first call. It returns immediately with a signal.
 - The iframe renders a form (auto-generated from the tool's `inputSchema`).
 - The user fills and submits the form → the iframe calls the tool via MCP → handler executes.
 - After execution, the iframe transitions to show the result UI (if handler returns `ui`).
@@ -462,9 +449,9 @@ Priority: `customHtml` > `ui` schema > auto-generated form / raw JSON fallback.
 
 ## Multipart/Form-Data Endpoints
 
-LLM tool-calling interfaces only support JSON inputs — they cannot send binary data or `multipart/form-data` requests directly. When a service accepts file uploads (images, documents, etc.) via `multipart/form-data`, the coder **must** provide an MCP UI (`ui: { enabled: true, mode: 'form' }`) with a `customHtml` form that includes `<input type="file">` fields. This allows the user to upload files through the iframe rather than relying on the orchestrator (which cannot handle binary payloads).
+LLM tool-calling interfaces only support JSON inputs — they cannot send binary data or `multipart/form-data` requests directly. When a service accepts file uploads (images, documents, etc.) via `multipart/form-data`, the coder **must** provide an MCP UI (`ui: { enabled: true, mode: 'form' }`) with a `customHtml` form that includes `<input type="file">` fields. This allows the user to upload files through the iframe rather than relying on the AI client (which cannot send binary payloads).
 
-**Rule:** Any endpoint that accepts `multipart/form-data` MUST have an accompanying MCP UI form as its primary interaction method. The orchestrator should call the tool to surface the UI, and the user completes the upload through the rendered form.
+**Rule:** Any endpoint that accepts `multipart/form-data` MUST have an accompanying MCP UI form as its primary interaction method. The AI client calls the tool to surface the UI, and the user completes the upload through the rendered form.
 
 
 ## External Integrations (OpenConnector)

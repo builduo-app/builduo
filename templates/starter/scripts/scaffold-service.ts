@@ -13,7 +13,6 @@
  *   --mcp      Also expose as an MCP tool
  *   --cron     Expose as a scheduled cron job (e.g. --cron "0 * * * *")
  *   --queue    Expose as a queue worker (e.g. --queue my-queue)
- *   --ws       Use WebSocket transport instead of HTTP
  *
  * Examples:
  *   npx tsx scripts/scaffold-service.ts tasks update-task
@@ -62,7 +61,6 @@ interface ServiceOptions {
   mcp: boolean;
   cron?: string;
   queue?: string;
-  ws: boolean;
 }
 
 function serviceTemplate(opts: ServiceOptions): string {
@@ -76,14 +74,13 @@ function serviceTemplate(opts: ServiceOptions): string {
   const exposureParts: string[] = [];
 
   // API exposure
-  const transport = opts.ws ? `\n      transport: "websocket",` : "";
   exposureParts.push(`    api: {
       path: "${apiPath}",
       method: "${opts.method}",
       description: "TODO: describe ${opts.serviceName}",
       tags: ["${tag}"],
       auth: true,
-      permission: "${permission}",${transport}
+      permission: "${permission}",
     }`);
 
   // MCP exposure (always included — visibility controlled by mcpTools allowlist in app.config.ts)
@@ -110,23 +107,6 @@ function serviceTemplate(opts: ServiceOptions): string {
 
   const exposureBlock = exposureParts.join(",\n");
 
-  // WebSocket handler block
-  const wsBlock = opts.ws
-    ? `
-  websocket: {
-    onMessage: async (_ctx, ws, message) => {
-      // TODO: handle incoming WebSocket messages
-      ws.send(JSON.stringify({ echo: String(message) }));
-    },
-    onOpen: async (_ctx, _ws) => {
-      // TODO: handle connection open
-    },
-    onClose: async (_ctx, _ws, _code, _reason, _wasClean) => {
-      // TODO: handle connection close
-    },
-  },`
-    : "";
-
   return `import { defineService } from "@buildee/framework";
 import { z } from "zod";
 
@@ -146,7 +126,7 @@ ${exposureBlock},
   handler: async (_ctx, _input) => {
     // TODO: implement ${opts.serviceName}
     return { success: true };
-  },${wsBlock}
+  },
 });
 `;
 }
@@ -258,7 +238,6 @@ Options:
   --mcp      Also expose as an MCP tool
   --cron     Expose as a scheduled cron job (e.g. --cron "0 * * * *")
   --queue    Expose as a queue worker (e.g. --queue my-queue)
-  --ws       Use WebSocket transport instead of HTTP
 
 Examples:
   npx tsx scripts/scaffold-service.ts tasks update-task
@@ -286,7 +265,6 @@ if (!VALID_METHODS.includes(method as any)) {
 }
 
 const mcp = args.includes("--mcp");
-const ws = args.includes("--ws");
 
 const cronIdx = args.indexOf("--cron");
 const cron = cronIdx !== -1 ? args[cronIdx + 1] : undefined;
@@ -294,4 +272,4 @@ const cron = cronIdx !== -1 ? args[cronIdx + 1] : undefined;
 const queueIdx = args.indexOf("--queue");
 const queue = queueIdx !== -1 ? args[queueIdx + 1] : undefined;
 
-scaffold({ moduleName, serviceName, method, mcp, cron, queue, ws });
+scaffold({ moduleName, serviceName, method, mcp, cron, queue });

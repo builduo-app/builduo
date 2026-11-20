@@ -16,14 +16,12 @@ import { AuthMiddleware } from "./auth.js";
 import { RbacMiddleware } from "./rbac.js";
 import { createServiceContext } from "./context.js";
 import { createDrizzleClient } from "./database.js";
-import { buildToolDefinitions } from "./orchestrator-helpers.js";
 import {
   protectedResourceHandler,
   authServerMetadataHandler,
   mcpBearerAuth,
 } from "./mcp-auth.js";
 import { JwksAuthMiddleware } from "./jwks-auth.js";
-import { WebSocketServiceDO } from "./ws-service-do.js";
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -33,22 +31,10 @@ export interface AppFeatures {
   mcp?: boolean;
   /** Mount /api/external/* routes (JWKS-authenticated external API) */
   externalApi?: boolean;
-  /** Mount /chat WebSocket endpoint (AI orchestrator) */
-  chat?: boolean;
   /** Mount /api/auth/* and auth pages (/login, /signup) */
   auth?: boolean;
-  /** Allowlist of MCP tool names exposed to orchestrator + /mcp endpoint. If undefined, all MCP-capable services are exposed. */
+  /** Allowlist of MCP tool names exposed on the /mcp endpoint. If undefined, all MCP-capable services are exposed. */
   mcpTools?: string[];
-}
-
-/** AI orchestrator settings */
-export interface AppOrchestratorConfig {
-  /** System prompt prepended to every AI conversation */
-  systemPrompt: string;
-  /** Workers AI model identifier */
-  model: string;
-  /** Max tool-call rounds before forcing a text response */
-  maxToolRounds: number;
 }
 
 /**
@@ -90,9 +76,6 @@ export interface AppBuilderConfig {
 
   /** Feature flags */
   features: AppFeatures;
-
-  /** AI orchestrator settings (required if features.chat is true) */
-  orchestrator?: AppOrchestratorConfig;
 
   // ── User-provided hooks ─────────────────────────────────────────
 
@@ -164,7 +147,7 @@ export interface BuiltApp {
  *
  * Encapsulates all the "infrastructure plumbing" that every app on the
  * platform needs: auth routes, MCP endpoint, JWKS external API,
- * AI orchestrator chat, queue dispatch, env validation, etc.
+ * queue dispatch, env validation, etc.
  *
  * The boilerplate only needs to provide app-specific implementations
  * (auth factory, pages, permission resolver) and the builder handles
@@ -175,7 +158,6 @@ export class AppBuilder {
     const {
       modules,
       features,
-      orchestrator,
       createAuth,
       decryptPassword,
       permissionResolver,
@@ -315,17 +297,6 @@ export class AppBuilder {
     const queueWorker = new QueueWorker(registry, contextFromEnv);
 
     mcpAdapter.registerTools(getActiveMcpServices());
-
-    // Register WebSocket handlers
-    for (const service of registry.getApiServices()) {
-      if (service.exposure.api?.transport === "websocket" && service.websocket) {
-        WebSocketServiceDO.registerHandler(
-          service.exposure.api.path,
-          service.websocket,
-          () => contextFromEnv({} as CloudflareBindings, {} as ExecutionContext),
-        );
-      }
-    }
 
     // ── Hono App ──────────────────────────────────────────────────
 
@@ -705,128 +676,6 @@ export class AppBuilder {
           401,
         );
       }, (c) => mcpAdapter.handleRequest(c));
-    }
-
-    // ── AI Orchestrator Chat ──────────────────────────────────────
-
-    if (features.chat && orchestrator) {
-
-      // Internal endpoint: DO fetches available tool definitions on first chat.
-      // No auth — only reachable via the WORKER service binding (internal network).
-      app.get("/__agent_tools", (c) => {
-        const tools = buildToolDefinitions(getActiveMcpServices());
-        return c.json({
-          tools,
-          config: {
-            systemPrompt: orchestrator.systemPrompt,
-            model: orchestrator.model,
-            maxToolRounds: orchestrator.maxToolRounds,
-          },
-        });
-      });
-
-      // Internal endpoint for DO → Worker tool execution callback
-      app.post("/__tool_execute", async (c) => {
-        const body = await c.req.json() as {
-          toolCallId: string;
-          name: string;
-          arguments: Record<string, unknown>;
-          userId?: string;
-        };
-
-        console.log(`[__tool_execute] Tool: ${body.name}, Args:`, JSON.stringify(body.arguments), `User: ${body.userId ?? "none"}`);
-
-        const env = c.env as CloudflareBindings;
-        const execCtx = c.executionCtx as ExecutionContext;
-
-        // Build a service context with the user from the tool call
-        const user: AuthUser | undefined = body.userId ? { id: body.userId } as AuthUser : undefined;
-        const db = (env as any).DATABASE_URL ? createDrizzleClient(env as any) : null;
-
-        // Shadow-user upsert for tool execution (user may come from JWKS-authed chat session)
-        if (user && db) {
-          await ensureShadowUser(user as AuthUser, db);
-        }
-
-        const serviceCtx = createServiceContext(env, execCtx, { db, user });
-
-        const mcpServices = getActiveMcpServices();
-        console.log(`[__tool_execute] Available tools: ${mcpServices.map(s => s.exposure.mcp?.name).join(", ")}`);
-
-        const service = mcpServices.find((s) => s.exposure.mcp?.name === body.name);
-
-        if (!service) {
-          console.error(`[__tool_execute] Tool not found: ${body.name}`);
-          return c.json({ error: `Unknown tool: ${body.name}` }, 404);
-        }
-
-        try {
-          const parseResult = await service.inputSchema.safeParseAsync(body.arguments);
-          if (!parseResult.success) {
-            console.error(`[__tool_execute] Validation failed for ${body.name}:`, parseResult.error.message);
-            return c.json({ error: `Validation error: ${parseResult.error.message}` }, 400);
-          }
-
-          const result = await service.handler(serviceCtx, parseResult.data);
-          console.log(`[__tool_execute] Success for ${body.name}:`, JSON.stringify(result));
-          return c.json({ result });
-        } catch (err) {
-          const message = err instanceof Error ? err.message : "Tool execution failed";
-          console.error(`[__tool_execute] Error in ${body.name}:`, err);
-          return c.json({ error: message }, 500);
-        }
-      });
-
-      // Push tool definitions + config to an agent instance.
-      // Called before WebSocket upgrade or programmatic turns (Telegram).
-      // POST /agents/configure/:userId
-      app.post("/agents/configure/:userId", authWithShadowUser, async (c) => {
-        const env = c.env as CloudflareBindings;
-        const userId = c.req.param("userId");
-
-        const id = env.ORCHESTRATOR.idFromName(userId);
-        const stub = env.ORCHESTRATOR.get(id) as any;
-
-        // Read dynamic config overrides (pushed by builduo at runtime)
-        let dynamicConfig: { systemPrompt?: string; enabledTools?: string[] | null } = {};
-        try {
-          const configId = env.ORCHESTRATOR.idFromName("__dynamic_config__");
-          const configStub = env.ORCHESTRATOR.get(configId) as any;
-          dynamicConfig = await configStub.getConfig();
-        } catch { /* fallback to static config */ }
-
-        // Push tool definitions from the registry
-        const tools = buildToolDefinitions(getActiveMcpServices());
-        await stub.setToolDefinitions(tools);
-
-        // Push config — dynamic overrides take precedence over static
-        await stub.updateConfig({
-          systemPrompt: dynamicConfig.systemPrompt ?? orchestrator.systemPrompt,
-          model: orchestrator.model,
-          maxToolRounds: orchestrator.maxToolRounds,
-          enabledTools: dynamicConfig.enabledTools,
-        });
-
-        // Store userId for tool execution auth context
-        await stub.setUserId(userId);
-
-        return c.json({ ok: true });
-      });
-
-      // Retrieve chat history for an agent instance.
-      // GET /api/external/orchestrator/history/:userId
-      // JWKS-authenticated — used by Builduo to fetch conversation messages.
-      app.get("/api/external/orchestrator/history/:userId", authWithShadowUser, async (c) => {
-        const env = c.env as CloudflareBindings;
-        const userId = c.req.param("userId");
-
-        const id = env.ORCHESTRATOR.idFromName(userId);
-        const stub = env.ORCHESTRATOR.get(id) as any;
-
-        const messages = await stub.getHistory();
-
-        return c.json({ messages });
-      });
     }
 
     // ── Return Built App ──────────────────────────────────────────

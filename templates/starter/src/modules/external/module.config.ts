@@ -35,9 +35,6 @@ import { listTables } from "./services/list-tables.js";
 import { getAuthSettings } from "./services/get-auth-settings.js";
 import { updateAuthSettings } from "./services/update-auth-settings.js";
 
-// ── Orchestrator Config ─────────────────────────────────────────────
-import { updateOrchestratorConfig } from "./services/update-orchestrator-config.js";
-
 // ── Storage (R2) ────────────────────────────────────────────────────
 import { listStorage } from "./services/list-storage.js";
 import { uploadStorage } from "./services/upload-storage.js";
@@ -68,8 +65,6 @@ export default defineModule({
     queryRows, insertRow, updateRow, deleteRow, listTables,
     // Auth Settings
     getAuthSettings, updateAuthSettings,
-    // Orchestrator Config
-    updateOrchestratorConfig,
     // Storage (R2)
     listStorage, uploadStorage, downloadStorage, deleteStorage,
   ],

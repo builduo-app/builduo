@@ -7,7 +7,7 @@ import type { IntegrationsClient } from "./integrations.js";
 // ── Transport & HTTP ────────────────────────────────────────────────
 
 /** Transport type for service exposure */
-export type TransportType = "http" | "websocket";
+export type TransportType = "http";
 
 /** HTTP methods for API endpoints */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -25,7 +25,6 @@ export interface ServiceExposure {
     method: HttpMethod;
     description?: string;
     tags?: string[];
-    transport?: TransportType; // defaults to "http"
     auth?: boolean; // defaults to true
     permission?: string; // e.g. "tasks:create"
     /** Body content type — defaults to "json". Use "multipart" for file uploads. */
@@ -86,34 +85,6 @@ export interface ServiceContext {
   enqueue: <T>(queueName: string, payload: T) => Promise<void>;
 }
 
-// ── WebSocket Handler ───────────────────────────────────────────────
-
-/** Callbacks for WebSocket service lifecycle events */
-export interface WebSocketHandler {
-  /** Called when a message is received on the WebSocket */
-  onMessage: (
-    ctx: ServiceContext,
-    ws: WebSocket,
-    message: string | ArrayBuffer,
-  ) => Promise<void>;
-  /** Called when the WebSocket connection is closed */
-  onClose?: (
-    ctx: ServiceContext,
-    ws: WebSocket,
-    code: number,
-    reason: string,
-    wasClean: boolean,
-  ) => Promise<void>;
-  /** Called when a WebSocket error occurs */
-  onError?: (
-    ctx: ServiceContext,
-    ws: WebSocket,
-    error: unknown,
-  ) => Promise<void>;
-  /** Called once when the WebSocket connection is first accepted */
-  onOpen?: (ctx: ServiceContext, ws: WebSocket) => Promise<void>;
-}
-
 // ── Service Definition ──────────────────────────────────────────────
 
 /** A service definition combining handler + metadata */
@@ -128,8 +99,6 @@ export interface ServiceDefinition<
     ctx: ServiceContext,
     input: z.infer<TInput>,
   ) => Promise<z.infer<TOutput>>;
-  /** WebSocket lifecycle callbacks — required when transport is "websocket" */
-  websocket?: WebSocketHandler;
 }
 
 // ── Module Configuration ────────────────────────────────────────────
