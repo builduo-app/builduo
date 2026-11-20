@@ -234,7 +234,7 @@ describe("middleware wiring", () => {
   const env = { API_TOKEN_IDS: "tok-1" };
 
   function apiRoutesApp() {
-    const auth = new AuthMiddleware({ getSession: async () => null });
+    const auth = new AuthMiddleware();
     auth.configureJwks({ jwksUrl: JWKS_URL, audience: AUDIENCE });
     const app = new Hono();
     app.get("/api/notes", auth.middleware(), (c) =>

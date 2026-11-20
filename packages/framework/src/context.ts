@@ -33,7 +33,7 @@ export function createServiceContext(
     db?: unknown;
     user?: unknown;
     request?: Request;
-    dataScope?: unknown;
+    tenant?: { id: string };
     ocToken?: string;
   },
 ): ServiceContext {
@@ -60,7 +60,7 @@ export function createServiceContext(
     ai: env.AI,
     env,
     user: overrides?.user,
-    dataScope: overrides?.dataScope as ServiceContext["dataScope"],
+    tenant: overrides?.tenant,
     request: overrides?.request,
     oomol,
     waitUntil: ctx.waitUntil.bind(ctx),

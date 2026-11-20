@@ -6,18 +6,19 @@
  * TypeScript object with known keys. The runtime (index.tsx) reads
  * this config and wires everything up automatically.
  *
- * To add a module:  add an entry to the `modules` array.
+ * To add a module: add an entry to the `modules` array.
  * To toggle features: flip booleans in `features`.
+ *
+ * People use the app's tools from Claude/ChatGPT through the Builduo gateway, which signs who
+ * they are (ctx.user, ctx.tenant). The app has no accounts or login of its own, and only needs a
+ * database when its tools store data.
  */
 
-import { defineModule } from "@buildee/framework";
 import type { ModuleConfig } from "@buildee/framework";
 
 // ── Module Imports ──────────────────────────────────────────────────
 // Each module is imported here and listed in the modules array below.
 // The scaffold and install scripts append to this section automatically.
-import rbacModule from "./modules/rbac/module.config.js";
-import externalModule, { externalRbacServices } from "./modules/external/module.config.js";
 
 // ── Configuration ───────────────────────────────────────────────────
 
@@ -30,14 +31,10 @@ export interface AppConfig {
 
   /** Feature flags — toggle entire subsystems on/off */
   features: {
-    /** Mount the /mcp endpoint (MCP tool server with OAuth) */
+    /** Mount the /mcp endpoint (behind the Builduo gateway) */
     mcp: boolean;
-    /** Mount /api/external/* routes (JWKS-authenticated external API) */
+    /** Mount /api/external/* routes (Builduo's admin channel) */
     externalApi: boolean;
-    /** Mount /api/auth/* and auth pages (/login, /signup) */
-    auth: boolean;
-    /** Enable role-based access control (RBAC module, tables, and permission enforcement) */
-    rbac: boolean;
   };
 }
 
@@ -45,19 +42,9 @@ export interface AppConfig {
 const features = {
   mcp: true,
   externalApi: true,
-  auth: true,
-  rbac: true,
 };
 
-// When RBAC is off, drop the RBAC module and the RBAC-dependent external
-// services (they read the RBAC tables). Those services stay on the "external"
-// module to keep its OpenAPI-hidden, JWKS-only exposure.
-const modules: ModuleConfig[] = [
-  ...(features.rbac ? [rbacModule] : []),
-  features.rbac
-    ? defineModule({ ...externalModule, services: [...externalModule.services, ...externalRbacServices] })
-    : externalModule,
-];
+const modules: ModuleConfig[] = [];
 
 const config: AppConfig = {
   name: "buildee",

@@ -37,13 +37,19 @@ export { QueueWorker } from "./queue-worker.js";
 export { createServiceContext } from "./context.js";
 export type { QueueEnvelope } from "./context.js";
 
-// Auth Middleware
+// Auth: Builduo JWTs on API routes; gateway-signed identity on /mcp
 export { AuthMiddleware } from "./auth.js";
-export type { AuthUser, AuthSession, BetterAuthAPI, AuthSource, DualAuthJwksConfig } from "./auth.js";
-
-// RBAC Middleware
-export { RbacMiddleware, isValidPermission, hasPermission, resolveDataScope } from "./rbac.js";
-export type { PermissionResolver, DataScope, ResolvedPermission } from "./rbac.js";
+export type { AuthUser, AuthSource, DualAuthJwksConfig } from "./auth.js";
+export {
+  verifyGatewayRequest,
+  signGatewayHeaders,
+  gatewaySecrets,
+  gatewaySignedString,
+  GatewayAuthError,
+  GATEWAY_HEADERS,
+  SIGNATURE_WINDOW_SECONDS,
+} from "./gateway-auth.js";
+export type { GatewayIdentity } from "./gateway-auth.js";
 
 // File upload Zod helper
 export { zFile } from "./zod-file.js";
@@ -52,16 +58,6 @@ export type { ZFileOptions } from "./zod-file.js";
 // Database Layer
 export { createDrizzleClient, aggregateSchemas } from "./database.js";
 export type { DrizzleClient } from "./database.js";
-
-// MCP Auth (OAuth 2 / RFC 9728 + RFC 8414)
-export {
-  mcpBearerAuth,
-  protectedResourceHandler,
-  authServerMetadataHandler,
-  buildProtectedResourceMetadata,
-  buildAuthServerMetadata,
-} from "./mcp-auth.js";
-export type { McpSessionValidator } from "./mcp-auth.js";
 
 // JWKS Auth (main app → generated app JWT verification)
 export { JwksClient, JwksError } from "./jwks.js";
@@ -93,10 +89,6 @@ export { AppBuilder } from "./app-builder.js";
 export type {
   AppBuilderConfig,
   AppFeatures,
-  AuthHandler,
-  CreateAuthFn,
-  DecryptPasswordFn,
-  AuthPages,
   BuiltApp,
 } from "./app-builder.js";
 

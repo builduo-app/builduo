@@ -5,7 +5,6 @@ import type { MiddlewareHandler, Context } from "hono";
 import type { ModuleConfig } from "./types.js";
 import type { ServiceContext } from "./types.js";
 import type { AuthUser } from "./auth.js";
-import type { PermissionResolver } from "./rbac.js";
 import type { DrizzleClient } from "./database.js";
 import { ModuleRegistry } from "./registry.js";
 import { ApiRouter } from "./api-router.js";
@@ -13,57 +12,21 @@ import { McpServerAdapter } from "./mcp-server.js";
 import { Scheduler } from "./scheduler.js";
 import { QueueWorker } from "./queue-worker.js";
 import { AuthMiddleware } from "./auth.js";
-import { RbacMiddleware } from "./rbac.js";
 import { createServiceContext } from "./context.js";
 import { createDrizzleClient } from "./database.js";
-import {
-  protectedResourceHandler,
-  authServerMetadataHandler,
-  mcpBearerAuth,
-} from "./mcp-auth.js";
 import { JwksAuthMiddleware } from "./jwks-auth.js";
+import { GatewayAuthError, gatewaySecrets, verifyGatewayRequest } from "./gateway-auth.js";
 
 // ── Types ───────────────────────────────────────────────────────────
 
 /** Feature flags — toggle entire subsystems on/off */
 export interface AppFeatures {
-  /** Mount the /mcp endpoint (MCP tool server with OAuth) */
+  /** Mount the /mcp endpoint, reached through the Builduo gateway (signed identity headers) */
   mcp?: boolean;
-  /** Mount /api/external/* routes (JWKS-authenticated external API) */
+  /** Mount /api/external/* routes (Builduo's admin channel, JWKS-authenticated) */
   externalApi?: boolean;
-  /** Mount /api/auth/* and auth pages (/login, /signup) */
-  auth?: boolean;
-  /** Allowlist of MCP tool names exposed on the /mcp endpoint. If undefined, all MCP-capable services are exposed. */
+  /** Allowlist of MCP tool names exposed on /mcp. If undefined, all MCP-capable services are exposed. */
   mcpTools?: string[];
-}
-
-/**
- * Auth handler shape that the application provides.
- * The framework doesn't depend on better-auth directly — it only
- * needs this interface to wire up routes.
- */
-export interface AuthHandler {
-  /** Handle any auth request (sign-in, sign-up, session, etc.) */
-  handler: (request: Request) => Response | Promise<Response>;
-  /** API for programmatic session access */
-  api: {
-    getSession: (ctx: { headers: Headers }) => Promise<any>;
-  };
-}
-
-/** Factory that creates an auth handler from the environment bindings */
-export type CreateAuthFn = (env: any) => AuthHandler;
-
-/** Optional password decryption function for client-side encryption */
-export type DecryptPasswordFn = (
-  encryptedPassword: string,
-  privateKey: any,
-) => Promise<string>;
-
-/** Optional page render callbacks for auth pages */
-export interface AuthPages {
-  login?: (c: Context) => Response | Promise<Response>;
-  signup?: (c: Context) => Response | Promise<Response>;
 }
 
 /** Configuration passed to the AppBuilder */
@@ -77,43 +40,10 @@ export interface AppBuilderConfig {
   /** Feature flags */
   features: AppFeatures;
 
-  // ── User-provided hooks ─────────────────────────────────────────
-
-  /**
-   * Factory that creates an auth handler from env bindings.
-   * Required if features.auth or features.mcp is true.
-   */
-  createAuth?: CreateAuthFn;
-
-  /**
-   * Optional password decryption function.
-   * When provided, the framework intercepts email sign-up/sign-in
-   * requests and decrypts the password before forwarding to the auth handler.
-   */
-  decryptPassword?: DecryptPasswordFn;
-
-  /**
-   * Permission resolver for RBAC.
-   * If not provided, RBAC middleware is disabled.
-   */
-  permissionResolver?: PermissionResolver;
-
-  /**
-   * Auth page render callbacks.
-   * If not provided, /login and /signup routes are not mounted.
-   */
-  pages?: AuthPages;
-
-  /**
-   * Hono renderer middleware (e.g. jsxRenderer).
-   * Applied globally if provided.
-   */
+  /** Hono renderer middleware (e.g. jsxRenderer), applied globally if provided. */
   renderer?: MiddlewareHandler;
 
-  /**
-   * Additional middleware to apply before all routes.
-   * Useful for CORS, logging, etc.
-   */
+  /** Additional middleware to apply before all routes (CORS, logging, ...). */
   globalMiddleware?: MiddlewareHandler[];
 }
 
@@ -143,28 +73,16 @@ export interface BuiltApp {
 // ── AppBuilder ──────────────────────────────────────────────────────
 
 /**
- * Builds a fully-wired Hono application from declarative configuration.
+ * Builds a fully-wired Hono application from declarative configuration: the MCP endpoint behind
+ * the Builduo gateway, the API routes, Builduo's admin channel, queue dispatch and env checks.
  *
- * Encapsulates all the "infrastructure plumbing" that every app on the
- * platform needs: auth routes, MCP endpoint, JWKS external API,
- * queue dispatch, env validation, etc.
- *
- * The boilerplate only needs to provide app-specific implementations
- * (auth factory, pages, permission resolver) and the builder handles
- * the rest.
+ * Apps have no user accounts or OAuth of their own (D1, D19). People reach tools from
+ * Claude/ChatGPT through the gateway, which signs who they are; the app only verifies that
+ * signature. A database is only needed when the tools store data.
  */
 export class AppBuilder {
   build(config: AppBuilderConfig): BuiltApp {
-    const {
-      modules,
-      features,
-      createAuth,
-      decryptPassword,
-      permissionResolver,
-      pages,
-      renderer,
-      globalMiddleware,
-    } = config;
+    const { modules, features, renderer, globalMiddleware } = config;
 
     // ── Module Registry ───────────────────────────────────────────
 
@@ -173,43 +91,15 @@ export class AppBuilder {
       registry.register(mod);
     }
 
-    // ponytail: single filter point for the mcpTools allowlist.
-    // If mcpTools is defined, only named tools are exposed; otherwise all.
+    // Single filter point for the mcpTools allowlist.
     const getActiveMcpServices = () => {
       const all = registry.getMcpServices();
       if (!features.mcpTools) return all;
-      return all.filter(s => features.mcpTools!.includes(s.exposure.mcp!.name));
+      return all.filter((s) => features.mcpTools!.includes(s.exposure.mcp!.name));
     };
 
-    // ── Auth & RBAC Setup ─────────────────────────────────────────
-
-    // ponytail: per-request DB + auth stored in Hono context to avoid
-    // "Cannot perform I/O on behalf of a different request" errors from
-    // shared mutable closures across concurrent requests.
-    // The RBAC middleware passes db from c.get("db") directly to the resolver.
-
-    const authMiddleware = new AuthMiddleware({
-      // ponytail: this getSession is only used for session-auth lookups.
-      // We set the real implementation per-request via (authMiddleware as any).auth
-      // in the init middleware below. Safe: Workers are single-threaded and
-      // the assignment happens before the first await in the same middleware chain.
-      getSession: async () => null,
-    });
-
-    const rbacMiddleware = permissionResolver
-      ? new RbacMiddleware({
-          async resolvePermissions(userId: string, db?: any) {
-            if (!db) return [];
-            return permissionResolver.resolvePermissions(userId, db);
-          },
-          resolvePermissionsWithScope: permissionResolver.resolvePermissionsWithScope
-            ? async (userId: string, db?: any) => {
-                if (!db) return [];
-                return permissionResolver.resolvePermissionsWithScope!(userId, db);
-              }
-            : undefined,
-        })
-      : undefined;
+    // Builduo JWTs (and Builduo API tokens) on API routes
+    const authMiddleware = new AuthMiddleware();
 
     // ── Context Factories ─────────────────────────────────────────
 
@@ -221,12 +111,10 @@ export class AppBuilder {
       const env = c.env as CloudflareBindings;
       const execCtx = c.executionCtx as ExecutionContext;
       const user = AuthMiddleware.getUserFromContext(c);
-      const dataScope = RbacMiddleware.getDataScope(c);
-      const db = (c as any).get("db") as DrizzleClient | null ?? null;
+      const tenant = (c as any).get("tenant") as { id: string } | undefined;
+      const db = ((c as any).get("db") as DrizzleClient | null) ?? null;
 
-      // Single choke point: look up the per-user OC token keyed by the
-      // session/JWKS-verified user. userId comes ONLY from the verified
-      // context here — handler code never supplies it.
+      // Per-user OpenConnector token, keyed by the verified user id only.
       let ocToken: string | undefined;
       if (user?.id && db) {
         try {
@@ -235,7 +123,7 @@ export class AppBuilder {
           )) as unknown as Array<{ token: string }>;
           ocToken = result[0]?.token;
         } catch {
-          // No oc_tokens table (older projects) or lookup failure → no oomol client.
+          // No oc_tokens table → no oomol client.
           ocToken = undefined;
         }
       }
@@ -243,53 +131,15 @@ export class AppBuilder {
       return createServiceContext(env, execCtx, {
         db,
         user,
+        tenant,
         request: c.req.raw,
-        dataScope,
         ocToken,
       });
     }
 
-    // ── Shadow-user upsert for JWKS-authenticated requests ──────
-    // ponytail: ensures FK constraints hold when Builduo calls child
-    // apps via JWKS. Uses raw SQL because the framework doesn't import
-    // project-level schema objects. Ceiling: assumes better-auth's
-    // "users" table with (id, name, email) — if a project renames it,
-    // this needs a config option.
-
-    async function ensureShadowUser(user: AuthUser, db: DrizzleClient): Promise<void> {
-      try {
-        await db.execute(sql`
-          INSERT INTO users (id, name, email, email_verified, created_at, updated_at)
-          VALUES (
-            ${user.id},
-            ${user.name || "External User"},
-            ${user.email || `${user.id}@jwks.external`},
-            false,
-            NOW(),
-            NOW()
-          )
-          ON CONFLICT (id) DO NOTHING
-        `);
-      } catch (e) {
-        console.warn("[framework] shadow-user upsert failed:", e);
-      }
-    }
-
-    const authWithShadowUser: MiddlewareHandler = async (c, next) => {
-      return authMiddleware.middleware()(c, async () => {
-        // If JWKS-authenticated, ensure user row exists in the DB
-        const authedUser = AuthMiddleware.getUserFromContext(c);
-        const db = (c as any).get("db") as DrizzleClient | null ?? null;
-        if (authedUser?.authSource === "jwks" && db) {
-          await ensureShadowUser(authedUser, db);
-        }
-        return next();
-      });
-    };
-
     // ── Exposure Layers ───────────────────────────────────────────
 
-    const apiRouter = new ApiRouter(registry, authWithShadowUser, rbacMiddleware, {
+    const apiRouter = new ApiRouter(registry, authMiddleware.middleware(), {
       hiddenModules: features.externalApi ? ["external"] : [],
     });
     const mcpAdapter = new McpServerAdapter(registry, contextFromHono);
@@ -303,7 +153,6 @@ export class AppBuilder {
     const app = new Hono<{ Bindings: CloudflareBindings }>();
 
     // ── Global CORS ───────────────────────────────────────────────
-    // Required for Builduo dashboard cross-origin calls to /mcp, /agents/configure, etc.
     app.use("*", async (c, next) => {
       if (c.req.method === "OPTIONS") {
         return new Response(null, {
@@ -311,7 +160,8 @@ export class AppBuilder {
           headers: {
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept, Mcp-Method, Mcp-Name, MCP-Protocol-Version",
+            "Access-Control-Allow-Headers":
+              "Content-Type, Authorization, Accept, Mcp-Method, Mcp-Name, MCP-Protocol-Version, Mcp-Session-Id",
             "Access-Control-Max-Age": "86400",
           },
         });
@@ -320,100 +170,14 @@ export class AppBuilder {
       c.header("Access-Control-Allow-Origin", "*");
     });
 
-    // Apply renderer if provided
     if (renderer) {
       app.use(renderer);
     }
 
-    // Apply global middleware
     if (globalMiddleware) {
       for (const mw of globalMiddleware) {
         app.use(mw);
       }
-    }
-
-    // ── Auth Pages & Handler ──────────────────────────────────────
-
-    if (features.auth && createAuth) {
-      // Mount auth pages if provided
-      if (pages?.login) {
-        app.get("/login", pages.login);
-      }
-      if (pages?.signup) {
-        app.get("/signup", pages.signup);
-      }
-
-      // Expose the public key so the client can encrypt passwords
-      app.get("/api/auth/public-key", (c) => {
-        const publicKey = (c.env as any).PASSWORD_PUBLIC_KEY;
-        if (!publicKey) {
-          return c.json({ error: "Password encryption not configured" }, 500);
-        }
-        return c.json({ publicKey: JSON.parse(publicKey) });
-      });
-
-      // Intercept email/password requests to decrypt the password before
-      // forwarding to the auth handler.
-      //
-      // ponytail: we only touch the body for the two POST email-auth routes.
-      // For everything else (session, sign-out, GET, OAuth callbacks) we forward
-      // c.req.raw UNTOUCHED — reading its body here would lock the stream and
-      // break better-auth with "ReadableStream is currently locked to a reader".
-      app.on(["GET", "POST"], "/api/auth/*", async (c) => {
-        const auth = createAuth(c.env);
-        const privateKeyRaw = (c.env as any).PASSWORD_PRIVATE_KEY;
-
-        const url = new URL(c.req.url);
-        const isEmailAuth =
-          url.pathname === "/api/auth/sign-up/email" ||
-          url.pathname === "/api/auth/sign-in/email";
-
-        // Not an encryptable email-auth POST → forward the original request as-is.
-        if (!(isEmailAuth && c.req.method === "POST" && privateKeyRaw && decryptPassword)) {
-          return auth.handler(c.req.raw);
-        }
-
-        // From here we must read the body, so we can no longer forward c.req.raw
-        // (its stream gets consumed). Rebuild a fresh Request from the parsed body.
-        // Headers are untouched above, so c.req.raw.headers is still safe to reuse.
-        let body: any;
-        try {
-          body = await c.req.json();
-        } catch {
-          // Empty/invalid JSON — nothing to decrypt and the stream is now spent.
-          // Forward with no body rather than handing over a locked raw request.
-          return auth.handler(
-            new Request(c.req.raw.url, { method: c.req.raw.method, headers: c.req.raw.headers }),
-          );
-        }
-
-        if (body?.password && body?.encrypted) {
-          try {
-            const privateKey = JSON.parse(privateKeyRaw);
-            body.password = await decryptPassword(body.password, privateKey);
-          } catch (e) {
-            // Decryption/key failure — forward the payload unchanged (minus the
-            // flag) so a non-encrypted fallback client still works.
-            console.error("Password decryption failed:", e);
-          }
-        }
-
-        const { encrypted, ...rest } = body;
-        return auth.handler(
-          new Request(c.req.raw.url, {
-            method: c.req.raw.method,
-            headers: c.req.raw.headers,
-            body: JSON.stringify(rest),
-          }),
-        );
-      });
-    }
-
-    // ── MCP OAuth Discovery ───────────────────────────────────────
-
-    if (features.mcp) {
-      app.get("/.well-known/oauth-protected-resource", protectedResourceHandler());
-      app.get("/.well-known/oauth-authorization-server", authServerMetadataHandler());
     }
 
     // ── Per-Request Init Middleware ───────────────────────────────
@@ -431,7 +195,6 @@ export class AppBuilder {
         envValidated = true;
       }
 
-      // Configure JWKS for dual-auth (allows Builduo to call any API route)
       if (!jwksConfigured) {
         const jwksUrl = (c.env as any).JWKS_URL as string | undefined;
         if (jwksUrl) {
@@ -445,23 +208,16 @@ export class AppBuilder {
         jwksConfigured = true;
       }
 
-      // Create a fresh DB client per-request — stored in Hono context
-      // so concurrent requests never share a client instance.
+      // A fresh DB client per request, only when the app has a database
       if ((c.env as any).DATABASE_URL) {
         const db = createDrizzleClient(c.env as any);
         (c as any).set("db", db);
       }
 
-      // Patch auth per-request so session lookups use the correct env bindings
-      if (createAuth) {
-        const auth = createAuth(c.env);
-        (authMiddleware as any).auth = { getSession: (ctx: { headers: Headers }) => auth.api.getSession(ctx) };
-      }
-
       await next();
     });
 
-    // ── External API (JWKS) ───────────────────────────────────────
+    // ── External API (Builduo's admin channel, JWKS) ──────────────
 
     if (features.externalApi) {
       let jwksAuth: JwksAuthMiddleware | null = null;
@@ -488,7 +244,6 @@ export class AppBuilder {
         }
 
         return jwksAuth.middleware()(c, async () => {
-          // Synthesize AuthUser from JWKS claims so ctx.user is populated
           const claims = JwksAuthMiddleware.getClaimsFromContext(c);
           if (claims) {
             const jwksUser: AuthUser = {
@@ -501,123 +256,127 @@ export class AppBuilder {
               jwksClaims: claims,
             };
             (c as any).set("authUser", jwksUser);
-
-            const db = (c as any).get("db") as DrizzleClient | null ?? null;
-            if (db) {
-              await ensureShadowUser(jwksUser, db);
-            }
           }
           await next();
         });
       });
+
+      // Liveness for Builduo's deploy checks
+      app.get("/api/external/health", (c) => c.json({ ok: true }));
+
+      // The tools this app serves, with input schemas (dashboard Tools tab)
+      app.get("/api/external/tools", (c) =>
+        c.json({
+          tools: getActiveMcpServices().map((s) => {
+            let inputSchema: unknown = null;
+            try {
+              inputSchema = z.toJSONSchema(s.inputSchema as z.ZodType);
+            } catch {
+              inputSchema = null;
+            }
+            return {
+              name: s.exposure.mcp!.name,
+              description: s.exposure.mcp!.description,
+              inputSchema,
+            };
+          }),
+        }),
+      );
+
+      // ── File upload (multipart/form-data → R2) ─────────────────
+      app.post("/api/external/upload", async (c) => {
+        const env = c.env as CloudflareBindings;
+        const bucket = (env as any).R2_BUCKET as R2Bucket | undefined;
+
+        if (!bucket) {
+          return c.json({ error: "R2_BUCKET binding not configured" }, 500);
+        }
+
+        const formData = await c.req.formData();
+        const file = formData.get("file");
+
+        if (!file || !(file instanceof File)) {
+          return c.json({ error: "Missing 'file' field in form data" }, 400);
+        }
+
+        const buffer = await file.arrayBuffer();
+        const ext = file.name.split(".").pop() || "bin";
+        const key = `uploads/${crypto.randomUUID()}.${ext}`;
+
+        await bucket.put(key, buffer, {
+          httpMetadata: { contentType: file.type || "application/octet-stream" },
+          customMetadata: { originalName: file.name },
+        });
+
+        return c.json({ key, name: file.name, size: file.size, mimeType: file.type });
+      });
+
+      // ── OpenConnector per-user token ingest (from Builduo) ──────
+      // The user is identified ONLY by the JWKS-verified claims.sub.
+      const ocTokenBody = z.object({ token: z.string().min(1) });
+
+      app.post("/api/external/oc-tokens", async (c) => {
+        const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+        if (!claims) return c.json({ error: "Unauthorized" }, 401);
+
+        const parsed = ocTokenBody.safeParse(await c.req.json().catch(() => null));
+        if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
+        const { token } = parsed.data;
+
+        const db = ((c as any).get("db") as DrizzleClient | null) ?? null;
+        if (!db) return c.json({ error: "Database not configured" }, 500);
+
+        await db.execute(sql`
+          INSERT INTO oc_tokens (user_id, token, updated_at)
+          VALUES (${claims.sub}, ${token}, NOW())
+          ON CONFLICT (user_id) DO UPDATE SET token = ${token}, updated_at = NOW()
+        `);
+
+        return c.json({ success: true });
+      });
+
+      app.delete("/api/external/oc-tokens", async (c) => {
+        const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+        if (!claims) return c.json({ error: "Unauthorized" }, 401);
+
+        const db = ((c as any).get("db") as DrizzleClient | null) ?? null;
+        if (!db) return c.json({ error: "Database not configured" }, 500);
+
+        await db.execute(sql`DELETE FROM oc_tokens WHERE user_id = ${claims.sub}`);
+
+        return c.json({ success: true });
+      });
+
+      // ── Scheduled task runner (from Builduo) ────────────────────
+      const runJobBody = z.object({
+        handler: z.string().min(1),
+        payload: z.record(z.string(), z.unknown()).optional(),
+      });
+
+      app.post("/api/external/run-job", async (c) => {
+        const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+        if (!claims) return c.json({ error: "Unauthorized" }, 401);
+
+        const parsed = runJobBody.safeParse(await c.req.json().catch(() => null));
+        if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
+
+        const ctx = await contextFromHono(c);
+        const result = await queueWorker.runJob(parsed.data.handler, parsed.data.payload ?? {}, ctx);
+
+        if (result.ok) return c.json({ success: true });
+        return c.json({ error: result.error }, result.status as 404 | 500);
+      });
+
+      // Queue-only service names, so Builduo can validate a schedule's handler
+      app.get("/api/external/queue-services", async (c) => {
+        const claims = JwksAuthMiddleware.getClaimsFromContext(c);
+        if (!claims) return c.json({ error: "Unauthorized" }, 401);
+
+        return c.json({
+          services: registry.getQueueServices().map((s) => s.exposure.queue!.name),
+        });
+      });
     }
-
-    // ── File Upload (multipart/form-data → R2) ─────────────────────
-    // Accepts multipart with a "file" field, stores it in R2_BUCKET,
-    // and returns the object key. Used by Builduo to proxy user-attached
-    // files through the orchestrator to the worker.
-
-    app.post("/api/external/upload", async (c) => {
-      const env = c.env as CloudflareBindings;
-      const bucket = (env as any).R2_BUCKET as R2Bucket | undefined;
-
-      if (!bucket) {
-        return c.json({ error: "R2_BUCKET binding not configured" }, 500);
-      }
-
-      const formData = await c.req.formData();
-      const file = formData.get("file");
-
-      if (!file || !(file instanceof File)) {
-        return c.json({ error: "Missing 'file' field in form data" }, 400);
-      }
-
-      const buffer = await file.arrayBuffer();
-      const ext = file.name.split(".").pop() || "bin";
-      const key = `uploads/${crypto.randomUUID()}.${ext}`;
-
-      await bucket.put(key, buffer, {
-        httpMetadata: { contentType: file.type || "application/octet-stream" },
-        customMetadata: { originalName: file.name },
-      });
-
-      return c.json({ key, name: file.name, size: file.size, mimeType: file.type });
-    });
-
-    // ── OpenConnector per-user token ingest (from Builduo) ────────
-    // The user is identified ONLY by the JWKS-verified claims.sub — never
-    // from the request body — so a project owner cannot forge another
-    // member's token row.
-    const ocTokenBody = z.object({ token: z.string().min(1) });
-
-    app.post("/api/external/oc-tokens", async (c) => {
-      const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-      if (!claims) return c.json({ error: "Unauthorized" }, 401);
-
-      const parsed = ocTokenBody.safeParse(await c.req.json().catch(() => null));
-      if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
-      const { token } = parsed.data;
-
-      const db = (c as any).get("db") as DrizzleClient | null ?? null;
-      if (!db) return c.json({ error: "Database not configured" }, 500);
-
-      await db.execute(sql`
-        INSERT INTO oc_tokens (user_id, token, updated_at)
-        VALUES (${claims.sub}, ${token}, NOW())
-        ON CONFLICT (user_id) DO UPDATE SET token = ${token}, updated_at = NOW()
-      `);
-
-      return c.json({ success: true });
-    });
-
-    app.delete("/api/external/oc-tokens", async (c) => {
-      const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-      if (!claims) return c.json({ error: "Unauthorized" }, 401);
-
-      const db = (c as any).get("db") as DrizzleClient | null ?? null;
-      if (!db) return c.json({ error: "Database not configured" }, 500);
-
-      await db.execute(sql`DELETE FROM oc_tokens WHERE user_id = ${claims.sub}`);
-
-      return c.json({ success: true });
-    });
-
-    // ── Orchestrator-scheduled task runner (from Builduo) ─────────
-    // Runs a named queue-service handler AS the JWKS-verified user, so the
-    // handler's ctx.user / ctx.oomol resolve to that user. Called by Builduo's
-    // RunProjectTask job when a scheduled task fires. The user is identified
-    // ONLY by claims.sub — the context is built via contextFromHono.
-    const runJobBody = z.object({
-      handler: z.string().min(1),
-      payload: z.record(z.string(), z.unknown()).optional(),
-    });
-
-    app.post("/api/external/run-job", async (c) => {
-      const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-      if (!claims) return c.json({ error: "Unauthorized" }, 401);
-
-      const parsed = runJobBody.safeParse(await c.req.json().catch(() => null));
-      if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
-
-      const ctx = await contextFromHono(c);
-      const result = await queueWorker.runJob(parsed.data.handler, parsed.data.payload ?? {}, ctx);
-
-      if (result.ok) return c.json({ success: true });
-      return c.json({ error: result.error }, result.status as 404 | 500);
-    });
-
-    // ── Queue-services listing (for eager handler validation) ─────
-    // Queue-only services are NOT part of the MCP surface, so the orchestrator
-    // can't discover their names via /mcp. This lets Builduo validate a
-    // `handler` name at schedule-creation time.
-    app.get("/api/external/queue-services", async (c) => {
-      const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-      if (!claims) return c.json({ error: "Unauthorized" }, 401);
-
-      return c.json({
-        services: registry.getQueueServices().map((s) => s.exposure.queue!.name),
-      });
-    });
 
     // ── API Routes ────────────────────────────────────────────────
 
@@ -632,50 +391,37 @@ export class AppBuilder {
       return queueWorker.handleJobRequest(c.req.raw, env, execCtx);
     });
 
-    // ── MCP Endpoint ──────────────────────────────────────────────
+    // ── MCP Endpoint (behind the Builduo gateway) ─────────────────
 
     if (features.mcp) {
-      app.all("/mcp", async (c, next) => {
-        // Try session auth first (standard MCP OAuth flow).
-        // Skipped when auth is disabled (no createAuth) — JWKS still works below,
-        // so Builduo can reach MCP even on auth-less projects.
-        if (createAuth) {
-          const auth = createAuth(c.env);
-          const session = await auth.api.getSession({ headers: c.req.raw.headers });
-
-          if (session?.user) {
-            (c as any).set("authUser", { ...session.user, authSource: "session" });
-            return next();
-          }
-        }
-
-        // Fall back to JWKS Bearer token (Builduo calling MCP)
-        const authHeader = c.req.header("Authorization");
-        const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
-        if (token && authMiddleware.hasJwks) {
+      app.all(
+        "/mcp",
+        async (c, next) => {
           try {
-            // Same checks as API routes: issuer/audience, API-token allowlist
-            const jwksUser = await authMiddleware.verifyToken(token, c.env);
-            (c as any).set("authUser", jwksUser);
-
-            const db = (c as any).get("db") as DrizzleClient | null ?? null;
-            if (db) {
-              await ensureShadowUser(jwksUser, db);
-            }
-
+            const identity = await verifyGatewayRequest(
+              c.req.raw,
+              gatewaySecrets(c.env as unknown as Record<string, unknown>),
+            );
+            const user: AuthUser = {
+              id: identity.id,
+              email: identity.email,
+              name: identity.name || undefined,
+              authSource: "gateway",
+              scopes: identity.scopes,
+              clientId: identity.clientId,
+            };
+            (c as any).set("authUser", user);
+            (c as any).set("tenant", { id: identity.tenant });
             return next();
-          } catch {
-            // JWKS verification failed — fall through to 401
+          } catch (err) {
+            if (!(err instanceof GatewayAuthError)) throw err;
+            if (err.code === "NOT_CONFIGURED") console.error(`[mcp] ${err.message}`);
+            // The gateway is the only way in; there is nothing for a client to retry here
+            return c.json({ error: "unauthorized", error_description: err.message }, 401);
           }
-        }
-
-        const resourceMetadataUrl = `${new URL(c.req.url).origin}/.well-known/oauth-protected-resource`;
-        c.header("WWW-Authenticate", `Bearer resource_metadata="${resourceMetadataUrl}"`);
-        return c.json(
-          { error: "invalid_token", error_description: "Authorization required" },
-          401,
-        );
-      }, (c) => mcpAdapter.handleRequest(c));
+        },
+        (c) => mcpAdapter.handleRequest(c),
+      );
     }
 
     // ── Return Built App ──────────────────────────────────────────

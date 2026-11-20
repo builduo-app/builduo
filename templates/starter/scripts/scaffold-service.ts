@@ -68,7 +68,6 @@ function serviceTemplate(opts: ServiceOptions): string {
   const snake = toSnakeCase(opts.serviceName);
   const apiPath = `/api/${opts.moduleName}/${opts.serviceName.replace(/-/g, "-")}`;
   const tag = opts.moduleName;
-  const permission = `${opts.moduleName}:${snake.replace(/_/g, "-")}`;
 
   // Build exposure object
   const exposureParts: string[] = [];
@@ -80,7 +79,6 @@ function serviceTemplate(opts: ServiceOptions): string {
       description: "TODO: describe ${opts.serviceName}",
       tags: ["${tag}"],
       auth: true,
-      permission: "${permission}",
     }`);
 
   // MCP exposure (always included — visibility controlled by mcpTools allowlist in app.config.ts)

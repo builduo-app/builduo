@@ -3,8 +3,6 @@ import type { MiddlewareHandler } from "hono";
 import type { ModuleRegistry } from "./registry.js";
 import type { ServiceDefinition, ServiceContext, HttpMethod, ApiContentType } from "./types.js";
 import { ServiceError } from "./types.js";
-import { isValidPermission } from "./rbac.js";
-import type { RbacMiddleware } from "./rbac.js";
 
 /**
  * Builds Hono routes from registry API services with OpenAPI spec generation,
@@ -16,7 +14,6 @@ export class ApiRouter {
   constructor(
     private registry: ModuleRegistry,
     private authMiddleware?: MiddlewareHandler,
-    private rbacMiddleware?: RbacMiddleware,
     options?: { hiddenModules?: string[] },
   ) {
     this.hiddenModules = new Set(options?.hiddenModules ?? []);
@@ -74,22 +71,11 @@ export class ApiRouter {
     const api = service.exposure.api!;
     const method = api.method.toLowerCase() as Lowercase<HttpMethod>;
     const authRequired = api.auth !== false; // defaults to true
-    const permission = api.permission;
-
-    // Validate permission string at route construction time (fail-fast)
-    if (permission && !isValidPermission(permission)) {
-      throw new Error(
-        `Invalid permission "${permission}" on service "${api.path}". Permission must match the format "module:action" (lowercase alphanumeric and hyphens only).`,
-      );
-    }
 
     // Build middleware array — auth first if required, then RBAC
     const middleware: MiddlewareHandler[] = [];
     if (authRequired && this.authMiddleware) {
       middleware.push(this.authMiddleware);
-    }
-    if (authRequired && permission && this.rbacMiddleware) {
-      middleware.push(this.rbacMiddleware.forPermission(permission));
     }
 
     const isBodyMethod = ["post", "put", "patch"].includes(method);
@@ -196,21 +182,6 @@ export class ApiRouter {
               },
             }
           : {}),
-        ...(authRequired && permission
-          ? {
-              403: {
-                content: {
-                  "application/json": {
-                    schema: z.object({
-                      error: z.literal("FORBIDDEN"),
-                      message: z.string(),
-                    }),
-                  },
-                },
-                description: "Insufficient permissions",
-              },
-            }
-          : {}),
         500: {
           content: {
             "application/json": {
@@ -310,20 +281,10 @@ export class ApiRouter {
     const api = service.exposure.api!;
     const method = api.method.toLowerCase() as Lowercase<HttpMethod>;
     const authRequired = api.auth !== false;
-    const permission = api.permission;
-
-    if (permission && !isValidPermission(permission)) {
-      throw new Error(
-        `Invalid permission "${permission}" on service "${api.path}". Permission must match the format "module:action" (lowercase alphanumeric and hyphens only).`,
-      );
-    }
 
     const middleware: MiddlewareHandler[] = [];
     if (authRequired && this.authMiddleware) {
       middleware.push(this.authMiddleware);
-    }
-    if (authRequired && permission && this.rbacMiddleware) {
-      middleware.push(this.rbacMiddleware.forPermission(permission));
     }
 
     const isBodyMethod = ["post", "put", "patch"].includes(method);

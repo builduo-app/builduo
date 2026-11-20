@@ -4,31 +4,13 @@ DATABASE_URL=postgresql://user:password@host:5432/dbname
 # Worker Identity (used for queue dispatch routing in Workers for Platforms)
 WORKER_NAME=buildee
 
-# Better Auth
-BETTER_AUTH_URL=http://localhost:5173
-BETTER_AUTH_SECRET=your-random-secret-at-least-32-chars
-
-# Social Sign-On — set to "true" to enable each provider
-SOCIAL_GOOGLE_ENABLED=true
-SOCIAL_GITHUB_ENABLED=true
-
-# Google OAuth — https://console.cloud.google.com/apis/credentials
-GOOGLE_CLIENT_ID=your-google-client-id
-GOOGLE_CLIENT_SECRET=your-google-client-secret
-
-# GitHub OAuth — https://github.com/settings/developers
-GITHUB_CLIENT_ID=your-github-client-id
-GITHUB_CLIENT_SECRET=your-github-client-secret
+# Gateway identity (set by Builduo on deploy; local tools sign test requests with it)
+BUILDUO_GATEWAY_SECRET=at-least-32-characters-of-random-hex
 
 # JWKS — Main app JWT verification (no shared secret needed)
 JWKS_URL=https://your-main-app.com/.well-known/jwks.json
 JWKS_ISSUER=https://your-main-app.com
 JWKS_AUDIENCE=your-project-id
-
-# End-to-end password encryption (RSA-OAEP)
-# Generate with: npx tsx scripts/generate-password-keys.ts
-PASSWORD_PUBLIC_KEY=
-PASSWORD_PRIVATE_KEY=
 
 # SMTP
 SMTP_USERNAME=

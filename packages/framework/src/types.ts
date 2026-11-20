@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
-import type { DataScope } from "./rbac.js";
 import type { IntegrationsClient } from "./integrations.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
@@ -26,7 +25,6 @@ export interface ServiceExposure {
     description?: string;
     tags?: string[];
     auth?: boolean; // defaults to true
-    permission?: string; // e.g. "tasks:create"
     /** Body content type — defaults to "json". Use "multipart" for file uploads. */
     contentType?: ApiContentType;
   };
@@ -63,9 +61,17 @@ export interface ServiceContext {
   r2: R2Bucket;
   ai: Ai;
   env: CloudflareBindings;
+  /**
+   * Who is calling. For MCP tools this is the person using the tool from Claude/ChatGPT, as
+   * vouched for by the Builduo gateway: `id` is their pairwise id in this app (D4). Undefined
+   * for cron and queue runs.
+   */
   user?: AuthUser;
-  /** Effective data scope for the current request's permission ('all' | 'own'). Undefined for non-HTTP contexts (cron, queue). */
-  dataScope?: DataScope;
+  /**
+   * The data scope for this request (D5). Key stored data by `tenant.id` (and `user.id` when
+   * data is per person). For now the tenant is the app itself.
+   */
+  tenant?: { id: string };
   /** The raw incoming Request — available when the service is invoked via HTTP */
   request?: Request;
   /**
