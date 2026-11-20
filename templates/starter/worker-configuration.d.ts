@@ -9,7 +9,6 @@ declare namespace Cloudflare {
 	interface Env {
 		R2_BUCKET: R2Bucket;
 		TASK_QUEUE: Queue;
-		BROWSER: Fetcher;
 		AI: Ai;
 		ASSETS: Fetcher;
 	}

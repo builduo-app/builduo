@@ -10,7 +10,7 @@
  *   - Stagehand only supports Zod v3 schemas (installed as "zod3" alias)
  *
  * Usage:
- *   import { scrape, observe, act, extract } from "../lib/scraper";
+ *   import { scrape, observe, act, extract } from "../browser-scraper/scraper";
  *   const data = await scrape(env, "https://example.com", async (page) => {
  *     await act(page, 'Click the "Login" button');
  *     return extract(page, "Extract the user profile", z.object({ name: z.string() }));

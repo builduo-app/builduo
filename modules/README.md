@@ -6,13 +6,11 @@ Pre-built modules for the Buildee framework. Install any module into your projec
 
 | Module | Description |
 |--------|-------------|
-| `google-sheets` | Google Sheets API — read, write, and append to spreadsheets |
-| `google-docs` | Google Docs API — create, read, and update documents |
-| `gmail` | Gmail API — send, read, list, and search emails |
-| `google-drive` | Google Drive API — list, upload, download, create folders, and search files |
-| `google-calendar` | Google Calendar API — create, list, update, and delete calendar events |
 | `telegram` | Telegram Bot API — receive webhooks, send messages, and manage webhook configuration |
+| `browser-scraper` | AI-powered web scraping helpers (Stagehand + Browser Rendering + Workers AI) — library only, no services |
 | `discord` | Discord webhook integration — send messages and create forum threads via Discord webhooks |
+
+Third-party APIs that need the end user's own account (Google, Notion, Slack, GitHub, ...) are not modules: tools reach them through OpenConnector's per-user OAuth (`ctx.oomol`).
 
 ## Usage
 
@@ -23,7 +21,7 @@ From your Buildee project directory:
 pnpm repo:list
 
 # Install a module
-pnpm repo:install google-sheets
+pnpm repo:install telegram
 ```
 
 ## Creating a Module for the Repository

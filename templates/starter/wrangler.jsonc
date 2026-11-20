@@ -34,9 +34,6 @@
   },
   "triggers": {
   },
-  "browser": {
-    "binding": "BROWSER",
-  },
   "ai": {
     "binding": "AI",
   }

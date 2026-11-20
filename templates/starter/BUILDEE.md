@@ -22,7 +22,6 @@ Run `pnpm run cf-typegen` after editing `wrangler.jsonc` to regenerate the type 
 - `R2_BUCKET` — R2 storage
 - `TASK_QUEUE` — Queue producer/consumer
 - `AI` — Workers AI
-- `BROWSER` — Browser Rendering (Playwright / Stagehand)
 - `ASSETS` — Static assets served from `./public`
 
 Secrets and env vars for local dev go in `.dev.vars` (see `.dev.vars.example`), NOT in `wrangler.jsonc`:
