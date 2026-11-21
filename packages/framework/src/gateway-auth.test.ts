@@ -167,3 +167,29 @@ describe("gateway authentication on /mcp", () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe("one contract on both sides", () => {
+  it("headers signed by the dispatch worker are accepted by the framework's /mcp", async () => {
+    // The gateway's own signing code (v2-projects/dispatch-worker/src/signing.ts)
+    const { applyIdentity } = await import("../../../dispatch-worker/src/signing.js");
+    const headers = new Headers({
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: "Bearer stripped-by-the-gateway",
+      "X-Builduo-User-Id": "ps_forged",
+    });
+    await applyIdentity(headers, identity, { secret: SECRET, method: "POST", path: "/mcp" });
+    expect(headers.get("authorization")).toBeNull();
+
+    const res = await buildApp().fetch(
+      new Request("https://invoices-k3f9.builduo.app/mcp", { method: "POST", headers, body: callBody }),
+      env(),
+      execCtx,
+    );
+    expect(res.status).toBe(200);
+    const out = await toolResult(res);
+    expect(out.user.id).toBe(identity.id);
+    expect(out.user.name).toBe("Ana Núñez");
+    expect(out.tenant).toEqual({ id: TENANT });
+  });
+});
