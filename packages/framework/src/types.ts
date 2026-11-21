@@ -75,9 +75,9 @@ export interface ServiceContext {
   /** The raw incoming Request — available when the service is invoked via HTTP */
   request?: Request;
   /**
-   * Pre-scoped OpenConnector integrations client for the current user.
-   * Only present on authenticated HTTP requests where the user has a
-   * provisioned per-user token. Undefined for cron/queue contexts.
+   * OpenConnector client for the accounts connected to this project in Builduo (D29). Tools act
+   * through the owner's connected accounts whoever calls them. Undefined when the project has
+   * no connected accounts.
    */
   oomol?: IntegrationsClient;
   waitUntil: (promise: Promise<unknown>) => void;

@@ -31,7 +31,7 @@ Secrets and env vars for local dev go in `.dev.vars` (see `.dev.vars.example`), 
 - `BUILDUO_GATEWAY_SECRET` (and `BUILDUO_GATEWAY_SECRET_PREVIOUS` during a rotation) — verifies the gateway's identity headers on `/mcp`; set by Builduo
 - `JWKS_URL`, `JWKS_ISSUER`, `JWKS_AUDIENCE` — verification of Builduo's own calls to `/api/external/*` and API routes
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` — email
-- `OPEN_CONNECTOR_URL` — Base URL of the OpenConnector instance (set automatically by Builduo on deploy)
+- `OPEN_CONNECTOR_URL`, `OPEN_CONNECTOR_TOKEN`, `OPEN_CONNECTOR_CONNECTION` — the project's connected accounts (set by Builduo; absent until an editor connects an account)
 
 ## Architecture
 
@@ -104,7 +104,7 @@ Injected into every handler:
 - `env` — full CloudflareBindings
 - `user` — who is calling. On MCP tools: the person using the tool from Claude/ChatGPT, verified by the gateway. `user.id` is their id **in this app** (stable, opaque, different in every app), plus `email`, `name`. Undefined in cron/queue.
 - `tenant` — `{ id }`, the data scope. Store data keyed by `tenant.id` and, when it belongs to one person, `user.id`.
-- `oomol` — pre-scoped OpenConnector integrations client for the current user (only on authenticated HTTP requests; undefined in cron/queue)
+- `oomol` — OpenConnector client for the accounts connected to this project (the owner's), the same for every caller and in cron/queue; undefined when none are connected
 - `enqueue(queueName, payload)` — send to a named queue
 
 ### Framework Components (`@buildee/framework`)
@@ -182,7 +182,7 @@ Available helpers — use these before writing your own:
 - `mailer.ts` — SMTP email via `worker-mailer`
 - `object-manager.ts` — R2 get/upload/delete helpers with MIME detection
 - Browser scraping (Stagehand + Browser Rendering) is the installable `browser-scraper` module
-- `ctx.oomol` — pre-scoped OpenConnector integrations client for the current user (Gmail, Notion, Slack, etc.); injected by the framework, only present on authenticated HTTP requests
+- `ctx.oomol` — OpenConnector client for the project's connected accounts (Gmail, Notion, Slack, etc.); injected by the framework
 
 ## Key Implementation Details
 
@@ -392,22 +392,22 @@ LLM tool-calling interfaces only support JSON inputs — they cannot send binary
 
 ## External Integrations (OpenConnector)
 
-Call third-party APIs (Gmail, Notion, Slack, etc.) through OpenConnector using the user's connected accounts. Each user connects their integrations in Builduo — the generated app uses them per-user automatically.
+Call third-party APIs (Gmail, Notion, Slack, etc.) through OpenConnector using the accounts the app's owner connected to the project in Builduo (Settings → Connected accounts). Every caller's tool calls act through those same accounts, and the consent screen tells people so.
 
 ### Setup
 
-No setup needed in the generated app. `OPEN_CONNECTOR_URL` is injected automatically when the project is deployed from Builduo. Each user's runtime token is provisioned per-user by Builduo and injected by the framework as `ctx.oomol` — you never construct a client or pass a user ID. Users connect their accounts via the Integrations tab in the Builduo dashboard.
+No setup needed in the generated app. Builduo sets the OpenConnector URL, the project's runtime token (scoped to the project's connections) and its connection name as worker secrets; the framework builds `ctx.oomol` from them. You never construct a client or choose an account.
 
 ### Usage
 
-Use the pre-scoped client `ctx.oomol` — it is bound to the current authenticated user's own connections. Do not construct a client and do not pass a user ID; the framework wires it to the gateway-verified user.
+Use `ctx.oomol` — it is bound to the project's connected accounts. Do not construct a client and do not pass an account or user id.
 
 ```ts
 // In a service handler:
 handler: async (ctx, input) => {
   if (!ctx.oomol) {
-    // No authenticated user / integrations unavailable (e.g. cron, queue).
-    throw new Error("Integrations require an authenticated request");
+    // Nobody has connected an account to this project yet
+    throw new Error("Connect a Gmail account to this app in Builduo first");
   }
   const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
   return { threads };
@@ -416,7 +416,7 @@ handler: async (ctx, input) => {
 
 ### API Pattern
 
-`ctx.oomol.{service}.{action}(input)` calls OpenConnector's `POST /v1/actions/{service}.{action}` with the current user's connection.
+`ctx.oomol.{service}.{action}(input)` calls OpenConnector's `POST /v1/actions/{service}.{action}` with the project's connection.
 
 - `service` — Provider name (e.g. `gmail`, `notion`, `slack`, `github`)
 - `action` — Action name (e.g. `search_threads`, `create_page`, `send_message`)
@@ -424,8 +424,8 @@ handler: async (ctx, input) => {
 
 ### Important Notes
 
-- Integrations are per-user and only available on authenticated HTTP requests (`ctx.user` present). `ctx.oomol` is `undefined` in cron and queue contexts — guard for it before use.
-- Never construct an integrations client and never pass a user ID. The framework binds `ctx.oomol` to the gateway-verified user, so a request cannot act on another user's connections.
+- Integrations belong to the project, not the caller: every caller (and cron/queue runs) acts through the same connected accounts. `ctx.oomol` is `undefined` until an account is connected — guard for it.
+- Never construct an integrations client. Per-caller accounts ("each user links their own") are not supported yet.
 - The user must connect the integration in Builduo first. If not connected, calls fail (e.g. a 404 error).
 - Available actions depend on the provider. Use OpenConnector's action catalog to discover available actions and their input schemas.
 
@@ -443,7 +443,7 @@ export const searchEmails = defineService({
     mcp: { name: "search_emails", description: "Search Gmail threads" },
   },
   handler: async (ctx, input) => {
-    if (!ctx.oomol) throw new Error("Integrations require an authenticated request");
+    if (!ctx.oomol) throw new Error("Connect a Gmail account to this app in Builduo first");
     const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
     return { threads };
   },

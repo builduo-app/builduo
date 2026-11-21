@@ -1,54 +1,32 @@
 /**
- * OpenConnector integrations client for generated workers.
+ * OpenConnector integrations client for generated workers (D29).
  *
- * Uses `OpenConnector` from `@oomol-lab/connector` — the self-hosted runtime
- * client — scoped to the authenticated user's connectionName AND their own
- * per-user runtime token, so each request can only reach that user's linked
- * accounts. The token is provisioned per-user by Builduo and injected at a
- * single framework choke point as `ctx.oomol` (see context.ts / app-builder.ts);
- * handler code never constructs this client and never passes a userId.
+ * An app's tools use the accounts its editors connected to the project in Builduo, whoever calls
+ * the tool. Builduo sets three worker secrets: the OpenConnector URL, the project's runtime token
+ * (scoped to exactly the project's connections) and the project's connection name. The framework
+ * builds `ctx.oomol` from them for every call — MCP, API, cron and queue — so handler code never
+ * constructs a client or chooses an account.
  *
- * Required env:
- *   - OPEN_CONNECTOR_URL — Base URL of the OpenConnector instance
- *
- * The runtime token is NOT read from env — it is passed in per request from
- * the `oc_tokens` row keyed by the session/JWKS-verified user.
+ * Required env (all three, else ctx.oomol is undefined):
+ *   - OPEN_CONNECTOR_URL — base URL of the OpenConnector instance
+ *   - OPEN_CONNECTOR_TOKEN — the project's runtime token
+ *   - OPEN_CONNECTOR_CONNECTION — the project's connection name (`p<project id>`)
  */
 
 import { OpenConnector } from "@oomol-lab/connector";
 
-// ── Types ───────────────────────────────────────────────────────────
-
 export interface IntegrationsEnv {
-  OPEN_CONNECTOR_URL: string;
+  OPEN_CONNECTOR_URL?: string;
+  OPEN_CONNECTOR_TOKEN?: string;
+  OPEN_CONNECTOR_CONNECTION?: string;
 }
 
 export type IntegrationsClient = OpenConnector;
 
-// ── Client Factory ──────────────────────────────────────────────────
-
-/**
- * Create a scoped OpenConnector client for the given user.
- *
- * The per-user runtime token authorizes which connections are accessible; the
- * connectionName (derived from userId) selects whose credential to use for each
- * request — ensuring multi-tenant isolation. Both are bound to the same
- * session-verified user, so handler code cannot forge another user's identity.
- *
- * @param env    - Must include OPEN_CONNECTOR_URL
- * @param userId - The authenticated user's Builduo ID (ctx.user.id)
- * @param token  - The user's per-user OpenConnector runtime token
- */
-export function createIntegrationsClient(
-  env: IntegrationsEnv,
-  userId: string,
-  token: string,
-): IntegrationsClient {
-  return new OpenConnector({
-    baseUrl: env.OPEN_CONNECTOR_URL,
-    runtimeToken: token,
-    // Derive per-user connectionName so every call uses the right credential.
-    // Must match OpenConnectorService.connectionName(userId) on the Builduo side.
-    connectionName: `u${userId.replace(/-/g, "")}`,
-  });
+/** The project's integrations client, or undefined when the project has no connected accounts. */
+export function createIntegrationsClient(env: IntegrationsEnv): IntegrationsClient | undefined {
+  const { OPEN_CONNECTOR_URL: baseUrl, OPEN_CONNECTOR_TOKEN: runtimeToken, OPEN_CONNECTOR_CONNECTION: connectionName } = env;
+  if (!baseUrl || !runtimeToken || !connectionName) return undefined;
+  // Late-bound fetch: the library otherwise keeps the global it saw at import time
+  return new OpenConnector({ baseUrl, runtimeToken, connectionName, fetch: (input, init) => fetch(input, init) });
 }

@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { Hono } from "hono";
 import type { MiddlewareHandler, Context } from "hono";
@@ -114,26 +113,11 @@ export class AppBuilder {
       const tenant = (c as any).get("tenant") as { id: string } | undefined;
       const db = ((c as any).get("db") as DrizzleClient | null) ?? null;
 
-      // Per-user OpenConnector token, keyed by the verified user id only.
-      let ocToken: string | undefined;
-      if (user?.id && db) {
-        try {
-          const result = (await db.execute(
-            sql`SELECT token FROM oc_tokens WHERE user_id = ${user.id}`,
-          )) as unknown as Array<{ token: string }>;
-          ocToken = result[0]?.token;
-        } catch {
-          // No oc_tokens table → no oomol client.
-          ocToken = undefined;
-        }
-      }
-
       return createServiceContext(env, execCtx, {
         db,
         user,
         tenant,
         request: c.req.raw,
-        ocToken,
       });
     }
 
@@ -309,42 +293,6 @@ export class AppBuilder {
         });
 
         return c.json({ key, name: file.name, size: file.size, mimeType: file.type });
-      });
-
-      // ── OpenConnector per-user token ingest (from Builduo) ──────
-      // The user is identified ONLY by the JWKS-verified claims.sub.
-      const ocTokenBody = z.object({ token: z.string().min(1) });
-
-      app.post("/api/external/oc-tokens", async (c) => {
-        const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-        if (!claims) return c.json({ error: "Unauthorized" }, 401);
-
-        const parsed = ocTokenBody.safeParse(await c.req.json().catch(() => null));
-        if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
-        const { token } = parsed.data;
-
-        const db = ((c as any).get("db") as DrizzleClient | null) ?? null;
-        if (!db) return c.json({ error: "Database not configured" }, 500);
-
-        await db.execute(sql`
-          INSERT INTO oc_tokens (user_id, token, updated_at)
-          VALUES (${claims.sub}, ${token}, NOW())
-          ON CONFLICT (user_id) DO UPDATE SET token = ${token}, updated_at = NOW()
-        `);
-
-        return c.json({ success: true });
-      });
-
-      app.delete("/api/external/oc-tokens", async (c) => {
-        const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-        if (!claims) return c.json({ error: "Unauthorized" }, 401);
-
-        const db = ((c as any).get("db") as DrizzleClient | null) ?? null;
-        if (!db) return c.json({ error: "Database not configured" }, 500);
-
-        await db.execute(sql`DELETE FROM oc_tokens WHERE user_id = ${claims.sub}`);
-
-        return c.json({ success: true });
       });
 
       // ── Scheduled task runner (from Builduo) ────────────────────
