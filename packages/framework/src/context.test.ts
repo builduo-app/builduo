@@ -1,11 +1,15 @@
 import { describe, it, expect, vi } from "vitest";
 import { createServiceContext } from "./context.js";
+import { signJob } from "./gateway-contract.js";
+
+const TEST_SECRET = "s".repeat(32);
 
 function makeEnv(extras: Record<string, unknown> = {}): CloudflareBindings {
   return {
     R2_BUCKET: { put: vi.fn() } as unknown as R2Bucket,
     AI: { run: vi.fn() } as unknown as Ai,
     WORKER_NAME: "test-worker",
+    BUILDUO_GATEWAY_SECRET: TEST_SECRET,
     ...extras,
   } as unknown as CloudflareBindings;
 }
@@ -84,7 +88,17 @@ describe("createServiceContext", () => {
         scriptName: "test-worker",
         handler: "email-queue",
         payload: { to: "a@b.com" },
+        signature: await signJob(TEST_SECRET, "test-worker", "email-queue", { to: "a@b.com" }),
       });
+    });
+
+    it("refuses to enqueue in WfP mode when the app has no gateway secret", async () => {
+      const sendFn = vi.fn().mockResolvedValue(undefined);
+      const env = makeEnv({ "email-queue": { send: sendFn }, BUILDUO_GATEWAY_SECRET: undefined });
+      const ctx = createServiceContext(env, makeExecCtx());
+
+      await expect(ctx.enqueue("email-queue", {})).rejects.toThrow("gateway secret");
+      expect(sendFn).not.toHaveBeenCalled();
     });
 
     it("throws when the queue binding does not exist", async () => {

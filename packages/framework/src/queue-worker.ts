@@ -1,5 +1,7 @@
 import type { ModuleRegistry } from "./registry.js";
 import type { ServiceContext } from "./types.js";
+import { gatewaySecrets } from "./gateway-auth.js";
+import { JOB_SIGNATURE_HEADER, verifyJob } from "./gateway-contract.js";
 
 /**
  * Handles Cloudflare Queue messages by routing each batch
@@ -152,6 +154,24 @@ export class QueueWorker {
     }
 
     const { handler: queueName, payload } = body;
+
+    // Only jobs this app enqueued itself: the queue is shared by every app, and the signature
+    // binds the job to this worker's name and this app's secret.
+    const envRecord = env as unknown as Record<string, unknown>;
+    const ownName = typeof envRecord["WORKER_NAME"] === "string" ? (envRecord["WORKER_NAME"] as string) : "";
+    const signed = await verifyJob(
+      request.headers.get(JOB_SIGNATURE_HEADER),
+      ownName,
+      queueName,
+      payload,
+      gatewaySecrets(envRecord),
+    );
+    if (!signed) {
+      return new Response(
+        JSON.stringify({ error: "UNAUTHORIZED", message: "Job signature missing or invalid" }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
+      );
+    }
 
     if (!queueName) {
       return new Response(

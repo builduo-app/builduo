@@ -1,5 +1,7 @@
 import type { ServiceContext } from "./types.js";
 import { createIntegrationsClient, type IntegrationsEnv } from "./integrations.js";
+import { gatewaySecrets } from "./gateway-auth.js";
+import { signJob } from "./gateway-contract.js";
 
 /**
  * The message envelope sent to the queue when running in Workers for Platforms mode.
@@ -16,6 +18,11 @@ export interface QueueEnvelope<T = unknown> {
   handler: string;
   /** The actual service payload */
   payload: T;
+  /**
+   * WfP mode: `v1=<hmac>` over scriptName, handler and payload with the app's gateway secret.
+   * The queue is shared by every app; the receiving app checks this against its own worker name.
+   */
+  signature?: string;
 }
 
 /**
@@ -70,6 +77,13 @@ export function createServiceContext(
         handler: queueName,
         payload,
       };
+      if (scriptName) {
+        const [secret] = gatewaySecrets(env as unknown as Record<string, unknown>);
+        if (!secret) {
+          throw new Error("Can't enqueue a job: the app's gateway secret (BUILDUO_GATEWAY_SECRET) isn't set");
+        }
+        envelope.signature = await signJob(secret, scriptName, queueName, payload);
+      }
 
       await queue.send(envelope);
     },
