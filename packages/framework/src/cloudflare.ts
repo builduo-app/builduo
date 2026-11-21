@@ -1,14 +1,8 @@
 /**
  * Cloudflare-specific exports that depend on `cloudflare:workers`.
  *
- * These are separated from the main entry point because `cloudflare:workers`
- * is only available in the Cloudflare Workers runtime (and wrangler dev),
- * not in plain Node/vitest environments.
- *
- * Usage in your worker entry point:
- *   import { OrchestratorAgent, WebSocketServiceDO } from "@buildee/framework/cloudflare";
+ * The per-app AI orchestrator and the WebSocket service Durable Object were removed in the
+ * refocus (plan 1.2); nothing currently needs this entry point. It stays so apps that import it
+ * keep building.
  */
-export { OrchestratorAgent } from "./orchestrator-agent.js";
-export type { OrchestratorAgentConfig } from "./orchestrator-agent.js";
-
-export { WebSocketServiceDO } from "./ws-service-do.js";
+export {};

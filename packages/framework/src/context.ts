@@ -1,6 +1,5 @@
 import type { ServiceContext } from "./types.js";
-import type { AuthUser } from "./auth.js";
-import { createIntegrationsClient } from "./integrations.js";
+import { createIntegrationsClient, type IntegrationsEnv } from "./integrations.js";
 
 /**
  * The message envelope sent to the queue when running in Workers for Platforms mode.
@@ -33,26 +32,11 @@ export function createServiceContext(
     db?: unknown;
     user?: unknown;
     request?: Request;
-    dataScope?: unknown;
-    ocToken?: string;
+    tenant?: { id: string };
   },
 ): ServiceContext {
-  // Build the per-user integrations client only when we have a session-verified
-  // user, their provisioned token, and a configured OpenConnector URL. This is
-  // the single choke point — the userId comes from the verified session, never
-  // from handler code, so it cannot be forged.
-  const user = overrides?.user as AuthUser | undefined;
-  const ocUrl = (env as Record<string, unknown>)["OPEN_CONNECTOR_URL"] as
-    | string
-    | undefined;
-  const oomol =
-    user?.id && overrides?.ocToken && ocUrl
-      ? createIntegrationsClient(
-          { OPEN_CONNECTOR_URL: ocUrl },
-          user.id,
-          overrides.ocToken,
-        )
-      : undefined;
+  // The project's connected accounts (D29), from worker secrets; independent of the caller
+  const oomol = createIntegrationsClient(env as unknown as IntegrationsEnv);
 
   return {
     db: overrides?.db ?? null,
@@ -60,7 +44,7 @@ export function createServiceContext(
     ai: env.AI,
     env,
     user: overrides?.user,
-    dataScope: overrides?.dataScope as ServiceContext["dataScope"],
+    tenant: overrides?.tenant,
     request: overrides?.request,
     oomol,
     waitUntil: ctx.waitUntil.bind(ctx),

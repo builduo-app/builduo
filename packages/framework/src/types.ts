@@ -1,13 +1,12 @@
 import { z } from "zod";
 import type { DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
-import type { DataScope } from "./rbac.js";
 import type { IntegrationsClient } from "./integrations.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
 
 /** Transport type for service exposure */
-export type TransportType = "http" | "websocket";
+export type TransportType = "http";
 
 /** HTTP methods for API endpoints */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -25,9 +24,7 @@ export interface ServiceExposure {
     method: HttpMethod;
     description?: string;
     tags?: string[];
-    transport?: TransportType; // defaults to "http"
     auth?: boolean; // defaults to true
-    permission?: string; // e.g. "tasks:create"
     /** Body content type — defaults to "json". Use "multipart" for file uploads. */
     contentType?: ApiContentType;
   };
@@ -64,15 +61,23 @@ export interface ServiceContext {
   r2: R2Bucket;
   ai: Ai;
   env: CloudflareBindings;
+  /**
+   * Who is calling. For MCP tools this is the person using the tool from Claude/ChatGPT, as
+   * vouched for by the Builduo gateway: `id` is their pairwise id in this app (D4). Undefined
+   * for cron and queue runs.
+   */
   user?: AuthUser;
-  /** Effective data scope for the current request's permission ('all' | 'own'). Undefined for non-HTTP contexts (cron, queue). */
-  dataScope?: DataScope;
+  /**
+   * The data scope for this request (D5). Key stored data by `tenant.id` (and `user.id` when
+   * data is per person). For now the tenant is the app itself.
+   */
+  tenant?: { id: string };
   /** The raw incoming Request — available when the service is invoked via HTTP */
   request?: Request;
   /**
-   * Pre-scoped OpenConnector integrations client for the current user.
-   * Only present on authenticated HTTP requests where the user has a
-   * provisioned per-user token. Undefined for cron/queue contexts.
+   * OpenConnector client for the accounts connected to this project in Builduo (D29). Tools act
+   * through the owner's connected accounts whoever calls them. Undefined when the project has
+   * no connected accounts.
    */
   oomol?: IntegrationsClient;
   waitUntil: (promise: Promise<unknown>) => void;
@@ -84,34 +89,6 @@ export interface ServiceContext {
    * can dispatch it back to this user Worker's /__jobs endpoint.
    */
   enqueue: <T>(queueName: string, payload: T) => Promise<void>;
-}
-
-// ── WebSocket Handler ───────────────────────────────────────────────
-
-/** Callbacks for WebSocket service lifecycle events */
-export interface WebSocketHandler {
-  /** Called when a message is received on the WebSocket */
-  onMessage: (
-    ctx: ServiceContext,
-    ws: WebSocket,
-    message: string | ArrayBuffer,
-  ) => Promise<void>;
-  /** Called when the WebSocket connection is closed */
-  onClose?: (
-    ctx: ServiceContext,
-    ws: WebSocket,
-    code: number,
-    reason: string,
-    wasClean: boolean,
-  ) => Promise<void>;
-  /** Called when a WebSocket error occurs */
-  onError?: (
-    ctx: ServiceContext,
-    ws: WebSocket,
-    error: unknown,
-  ) => Promise<void>;
-  /** Called once when the WebSocket connection is first accepted */
-  onOpen?: (ctx: ServiceContext, ws: WebSocket) => Promise<void>;
 }
 
 // ── Service Definition ──────────────────────────────────────────────
@@ -128,8 +105,6 @@ export interface ServiceDefinition<
     ctx: ServiceContext,
     input: z.infer<TInput>,
   ) => Promise<z.infer<TOutput>>;
-  /** WebSocket lifecycle callbacks — required when transport is "websocket" */
-  websocket?: WebSocketHandler;
 }
 
 // ── Module Configuration ────────────────────────────────────────────

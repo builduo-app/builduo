@@ -505,7 +505,7 @@ function readWranglerConfig() {
 
 /**
  * Read the `features` object from src/app.config.ts so the dashboard knows
- * which subsystems (auth, rbac, mcp, chat, externalApi) a project exposes.
+ * which subsystems (mcp, externalApi) a project exposes.
  */
 function readFeatures(): Record<string, boolean> {
   const configPath = join(ROOT, "src", "app.config.ts");

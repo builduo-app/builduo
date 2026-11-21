@@ -9,10 +9,10 @@ export type {
   ServiceExposure,
   ServiceContext,
   ServiceDefinition,
+  Secrets,
   ModuleConfig,
   EnvDeclaration,
   DependencyDeclaration,
-  WebSocketHandler,
 } from "./types.js";
 
 export { ValidationError, ServiceError } from "./types.js";
@@ -21,8 +21,9 @@ export { ValidationError, ServiceError } from "./types.js";
 export { ModuleRegistry } from "./registry.js";
 export type { ValidationResult } from "./registry.js";
 
-// API Router
-export { ApiRouter } from "./api-router.js";
+// HTTP routes under /api and their OpenAPI document (D39)
+export { HttpRouter, API_PREFIX, apiError, operationIdFor, openApiDocument } from "./http-router.js";
+export type { DocumentEnv } from "./http-router.js";
 
 // MCP Server
 export { McpServerAdapter } from "./mcp-server.js";
@@ -34,52 +35,73 @@ export { Scheduler } from "./scheduler.js";
 // Queue Worker
 export { QueueWorker } from "./queue-worker.js";
 
+// Neutral building blocks (D34)
+export {
+  createR2Storage,
+  createWorkersAiClient,
+  createPgVectors,
+  VECTORS_TABLE,
+  DEFAULT_TEXT_MODEL,
+  DEFAULT_EMBEDDING_MODEL,
+} from "./building-blocks.js";
+export type {
+  Storage,
+  StorageBody,
+  StoredObject,
+  StoredFile,
+  AiClient,
+  AiMessage,
+  GenerateOptions,
+  Vectors,
+  VectorItem,
+  VectorMatch,
+} from "./building-blocks.js";
+
+// tool() shorthand (plan 3.1)
+export { tool, route, defineTools } from "./tool.js";
+export type { ToolOptions, ToolUi, DefineToolsOptions, RouteOptions, RouteSpec } from "./tool.js";
+
 // Service Context Factory
-export { createServiceContext } from "./context.js";
+export { createServiceContext, createSecrets, MissingDatabaseError } from "./context.js";
 export type { QueueEnvelope } from "./context.js";
 
-// Auth Middleware
-export { AuthMiddleware } from "./auth.js";
-export type { AuthUser, AuthSession, BetterAuthAPI, AuthSource, DualAuthJwksConfig } from "./auth.js";
+// Auth: every caller is signed by the gateway (/mcp, /api, /api/external)
+export { authenticate, userFromContext } from "./auth.js";
+export type { AuthUser, AuthSource } from "./auth.js";
+export {
+  BUILDUO_PRINCIPAL,
+  verifyGatewayRequest,
+  signGatewayHeaders,
+  gatewaySecrets,
+  gatewaySignedString,
+  GatewayAuthError,
+  GATEWAY_HEADERS,
+  SIGNATURE_WINDOW_SECONDS,
+} from "./gateway-auth.js";
+export type { GatewayIdentity } from "./gateway-auth.js";
+export {
+  GATEWAY_HEADER_PREFIX,
+  hmacSha256Hex,
+  verifyGatewayHeaders,
+  INTERNAL_PATH_PREFIX,
+  isInternalPath,
+  JOB_SIGNATURE_HEADER,
+  signJob,
+  verifyJob,
+} from "./gateway-contract.js";
 
-// RBAC Middleware
-export { RbacMiddleware, isValidPermission, hasPermission, resolveDataScope } from "./rbac.js";
-export type { PermissionResolver, DataScope, ResolvedPermission } from "./rbac.js";
+// ── Notifications (ctx.notify) ──────────────────────────────────────
+export { createNotifier, NotifyError, NOTIFY_PATH, builduoOrigin } from "./notify.js";
+export type { Notify, NotifyMessage, NotifyRecipient, NotifyResult } from "./notify.js";
+export type { GatewayHeaderValues } from "./gateway-contract.js";
 
 // File upload Zod helper
 export { zFile } from "./zod-file.js";
 export type { ZFileOptions } from "./zod-file.js";
 
-// Transport Layer
-export { TransportLayer } from "./transport.js";
-export type { TransportLayerOptions } from "./transport.js";
-
-// AI Orchestrator helpers (no cloudflare:workers dependency)
-export { buildToolDefinitions } from "./orchestrator-helpers.js";
-export type { AIToolDefinition } from "./orchestrator-helpers.js";
-export type { OrchestratorAgentConfig } from "./orchestrator-agent.js";
-
 // Database Layer
 export { createDrizzleClient, aggregateSchemas } from "./database.js";
 export type { DrizzleClient } from "./database.js";
-
-// MCP Auth (OAuth 2 / RFC 9728 + RFC 8414)
-export {
-  mcpBearerAuth,
-  protectedResourceHandler,
-  authServerMetadataHandler,
-  buildProtectedResourceMetadata,
-  buildAuthServerMetadata,
-} from "./mcp-auth.js";
-export type { McpSessionValidator } from "./mcp-auth.js";
-
-// JWKS Auth (main app → generated app JWT verification)
-export { JwksClient, JwksError } from "./jwks.js";
-export type { JsonWebKeyRSA, JwksResponse, JwtClaims, JwksClientOptions } from "./jwks.js";
-export { JwksAuthMiddleware } from "./jwks-auth.js";
-export type { JwksAuthOptions } from "./jwks-auth.js";
-export { BuilduoTokenVerifier, API_TOKEN_KID_PREFIX, parseTokenIds } from "./token-verifier.js";
-export type { TokenVerifierOptions, VerifyOptions } from "./token-verifier.js";
 
 // UI Schema (declarative UI returned by tool handlers)
 export { parseUiSchema, uiComponentSchema, uiActionSchema } from "./ui-schema.js";
@@ -103,17 +125,35 @@ export { AppBuilder } from "./app-builder.js";
 export type {
   AppBuilderConfig,
   AppFeatures,
-  AppOrchestratorConfig,
-  AuthHandler,
-  CreateAuthFn,
-  DecryptPasswordFn,
-  AuthPages,
   BuiltApp,
 } from "./app-builder.js";
 
+// Builduo-connected switch and runtime building blocks (plan 4.2, 4.6)
+export { isBuilduoConnected, platformOf, BUILDUO_CONNECTED_ENV, PLATFORM_ENV_KEY } from "./platform.js";
+export type { BuilduoPlatform } from "./platform.js";
+
 // Integrations (OpenConnector client for external services)
-export { createIntegrationsClient } from "./integrations.js";
-export type { IntegrationsEnv, IntegrationsClient } from "./integrations.js";
+export {
+  createIntegrationsClient,
+  createConnectionsFromEnv,
+  openConnectorBackend,
+  userConnectionName,
+  ACCOUNT_NOT_LINKED,
+  parseAccountsConfig,
+} from "./integrations.js";
+
+// Connections: a connected service's own API through a broker-neutral interface (D36)
+export { createConnections, ConnectionError } from "./connections.js";
+export type {
+  Connections,
+  ConnectionsBackend,
+  ConnectionRequest,
+  ConnectionResponse,
+  ConnectionMethod,
+  ConnectionErrorCode,
+  ServiceConnection,
+} from "./connections.js";
+export type { IntegrationsEnv, IntegrationsClient, AccountMode, AccountsConfig } from "./integrations.js";
 
 // ── Helper Functions ────────────────────────────────────────────────
 

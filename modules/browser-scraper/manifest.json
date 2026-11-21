@@ -1,0 +1,16 @@
+{
+  "name": "browser-scraper",
+  "description": "AI-powered web scraping helpers (Stagehand + Cloudflare Browser Rendering + Workers AI): scrape, observe, act, extract",
+  "version": "1.0.0",
+  "author": "Buildee",
+  "dependencies": {
+    "@browserbasehq/stagehand": "2.5",
+    "@cloudflare/playwright": "^1.3.0",
+    "zod-to-json-schema": "^3.25.2",
+    "zod3": "npm:zod@3"
+  },
+  "env": [],
+  "wrangler": {
+    "browser": { "binding": "BROWSER" }
+  }
+}

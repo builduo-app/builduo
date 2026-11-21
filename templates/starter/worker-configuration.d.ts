@@ -9,12 +9,8 @@ declare namespace Cloudflare {
 	interface Env {
 		R2_BUCKET: R2Bucket;
 		TASK_QUEUE: Queue;
-		BROWSER: Fetcher;
 		AI: Ai;
 		ASSETS: Fetcher;
-		ORCHESTRATOR: DurableObjectNamespace /* OrchestratorAgent */;
-		WS_SERVICES: DurableObjectNamespace<import("./src/index").WebSocketServiceDO>;
-		WORKER: Service<typeof import("./src/index").default>;
 	}
 }
 interface CloudflareBindings extends Cloudflare.Env {}

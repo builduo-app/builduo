@@ -7,7 +7,7 @@ Modular Cloudflare Worker application built with Hono, Drizzle ORM, and a custom
 - **Runtime:** Cloudflare Workers (Wrangler, `nodejs_compat_v2`)
 - **Framework:** Hono (with `@hono/zod-openapi` for typed routes)
 - **Database:** PostgreSQL via `drizzle-orm/postgres-js` (Neon/Supabase-style connection string)
-- **Auth:** `better-auth` with Google/GitHub OAuth + bearer token plugin
+- **Auth:** none in the app. People reach MCP tools through the Builduo gateway, which signs who they are (`ctx.user`, `ctx.tenant`); Builduo calls API routes with signed JWTs
 - **Validation:** Zod v4
 - **Build:** Vite + `@cloudflare/vite-plugin`
 - **Test:** Vitest (`pnpm test` runs `vitest --run`)
@@ -22,23 +22,16 @@ Run `pnpm run cf-typegen` after editing `wrangler.jsonc` to regenerate the type 
 - `R2_BUCKET` — R2 storage
 - `TASK_QUEUE` — Queue producer/consumer
 - `AI` — Workers AI
-- `BROWSER` — Browser Rendering (Playwright / Stagehand)
 - `ASSETS` — Static assets served from `./public`
-- `WORKER` — Self-referential service binding (name must match wrangler `"name"` field)
-- `ORCHESTRATOR` — Durable Object (`AIOrchestratorDO`)
-- `WS_SERVICES` — Durable Object (`WebSocketServiceDO`)
 
 Secrets and env vars for local dev go in `.dev.vars` (see `.dev.vars.example`), NOT in `wrangler.jsonc`:
 
 - `DATABASE_URL` — PostgreSQL connection string
 - `WORKER_NAME` — must match wrangler `"name"`, used for queue dispatch routing
-- `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` — auth config
-- `SOCIAL_GOOGLE_ENABLED`, `GOOGLE_CLIENT_ID/SECRET` — Google OAuth (only active when enabled + credentials set)
-- `SOCIAL_GITHUB_ENABLED`, `GITHUB_CLIENT_ID/SECRET` — GitHub OAuth (same)
-- `JWKS_URL`, `JWKS_ISSUER`, `JWKS_AUDIENCE` — external JWT verification
-- `PASSWORD_PUBLIC_KEY`, `PASSWORD_PRIVATE_KEY` — RSA-OAEP password encryption
+- `BUILDUO_GATEWAY_SECRET` (and `BUILDUO_GATEWAY_SECRET_PREVIOUS` during a rotation) — verifies the gateway's identity headers on `/mcp`; set by Builduo
+- `JWKS_URL`, `JWKS_ISSUER`, `JWKS_AUDIENCE` — verification of Builduo's own calls to `/api/external/*` and API routes
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` — email
-- `OPEN_CONNECTOR_URL` — Base URL of the OpenConnector instance (set automatically by Builduo on deploy)
+- `OPEN_CONNECTOR_URL`, `OPEN_CONNECTOR_TOKEN`, `OPEN_CONNECTOR_CONNECTION` — the project's connected accounts (set by Builduo; absent until an editor connects an account)
 
 ## Architecture
 
@@ -73,17 +66,10 @@ The single file that defines what the application does. Machine-editable by the 
 {
   name: "{{app_name}}",
   modules: [ ... ],           // Which modules to register
-  orchestrator: {
-    systemPrompt: "...",      // AI system prompt
-    model: "...",             // Workers AI model
-    maxToolRounds: 10,        // Max tool-call loops
-  },
   features: {
     mcp: true,                // /mcp endpoint
-    mcpTools: ["tool_a", "tool_b"],  // Allowlist — only these tools exposed to orchestrator + /mcp. Omit to expose all.
+    mcpTools: ["tool_a", "tool_b"],  // Allowlist — only these tools exposed on /mcp. Omit to expose all.
     externalApi: true,        // /api/external/* routes
-    chat: true,               // /chat WebSocket endpoint
-    auth: true,               // /api/auth/* + login/signup pages
   },
 }
 ```
@@ -96,14 +82,13 @@ Every service uses `defineService()` from `@buildee/framework` with:
 
 - `inputSchema` / `outputSchema` — Zod schemas
 - `exposure` — declares how the service is exposed:
-  - `api` — REST endpoint (path, method, auth, permission, tags)
+  - `api` — REST endpoint (path, method, auth, tags)
   - `mcp` — MCP tool (name, description)
   - `schedule` — cron trigger
   - `queue` — queue worker (name, batchSize, retries)
 - `handler(ctx, input)` — receives `ServiceContext` and validated input
-- `websocket` — optional WebSocket lifecycle callbacks
 
-All scaffolded services include `exposure.mcp` by default. Visibility to the orchestrator and `/mcp` endpoint is controlled by the `features.mcpTools` allowlist in `app.config.ts`. If `mcpTools` is omitted, all MCP-capable services are exposed. If it's an array, only the listed tool names are active.
+All scaffolded services include `exposure.mcp` by default. Visibility on the `/mcp` endpoint is controlled by the `features.mcpTools` allowlist in `app.config.ts`. If `mcpTools` is omitted, all MCP-capable services are exposed. If it's an array, only the listed tool names are active.
 
 ### ServiceContext
 
@@ -117,82 +102,27 @@ Injected into every handler:
 - `r2` — R2Bucket
 - `ai` — Workers AI binding
 - `env` — full CloudflareBindings
-- `user` — AuthUser (when authenticated)
-- `oomol` — pre-scoped OpenConnector integrations client for the current user (only on authenticated HTTP requests; undefined in cron/queue)
+- `user` — who is calling. On MCP tools: the person using the tool from Claude/ChatGPT, verified by the gateway. `user.id` is their id **in this app** (stable, opaque, different in every app), plus `email`, `name`. Undefined in cron/queue.
+- `tenant` — `{ id }`, the data scope. Store data keyed by `tenant.id` and, when it belongs to one person, `user.id`.
+- `oomol` — OpenConnector client for the accounts connected to this project (the owner's), the same for every caller and in cron/queue; undefined when none are connected
 - `enqueue(queueName, payload)` — send to a named queue
 
 ### Framework Components (`@buildee/framework`)
 
 - `ModuleRegistry` — registers modules, provides getters by exposure type
-- `ApiRouter` — builds OpenAPIHono routes from registry with auth + RBAC middleware
+- `ApiRouter` — builds OpenAPIHono routes from registry with Builduo-JWT auth
 - `McpServerAdapter` — exposes MCP tools via `@modelcontextprotocol/sdk`
 - `Scheduler` — matches cron triggers to scheduled services
 - `QueueWorker` — routes queue batches to registered handlers
-- `AuthMiddleware` — better-auth session enforcement
-- `RbacMiddleware` — permission checks via `PermissionResolver` interface
-- `TransportLayer` — HTTP/WebSocket transport abstraction
-- `AIOrchestratorDO` — Durable Object for AI tool orchestration
-- `WebSocketServiceDO` — generic Durable Object for WebSocket services
+- `AuthMiddleware` — Builduo JWT / API token verification on API routes
+- `verifyGatewayRequest` — checks the gateway signature on `/mcp` and yields the caller
 
 ### Auth Flow
 
-- Session auth via `better-auth` at `/api/auth/**`
-- MCP endpoint (`/mcp`) uses Bearer token auth (OAuth 2 / RFC 9728)
-- External API (`/api/external/*`) uses JWKS-verified JWTs
-
-### RBAC
-
-Permission checks use a `module:action` format (e.g. `rbac:manage-roles`). The system has three layers:
-
-**Schema** (`src/modules/rbac/schemas/db.ts`):
-- `roles` — role definitions (name, description)
-- `permissions` — permission definitions (action string)
-- `userRoles` — many-to-many user↔role assignment
-- `rolePermissions` — many-to-many role↔permission with a `data_scope` column
-
-**Services** (`src/modules/rbac/services/`):
-- `create-role`, `list-roles` — role CRUD
-- `create-permission`, `list-permissions` — permission CRUD
-- `assign-role` — assign a role to a user
-- `assign-permission` — assign a permission to a role
-
-**Resolution** (`src/modules/rbac/resolver.ts`):
-- `DrizzlePermissionResolver` implements the framework's `PermissionResolver` interface
-- `resolvePermissions(userId)` — returns flat action strings
-- `resolvePermissionsWithScope(userId)` — returns `{ action, dataScope }[]` with most-permissive-wins deduplication
-
-#### Data Scope (Resource-Level Authorization)
-
-The `role_permissions.data_scope` column controls record-level access:
-
-| Value | Meaning |
-|-------|---------|
-| `'all'` | User can access all records (default) |
-| `'own'` | User can only access records they own |
-
-When a role grants a permission, the scope is stored alongside it. If a user has multiple roles granting the same permission with different scopes, the most permissive scope wins (`'all'` > `'own'`).
-
-The framework middleware resolves the effective scope and injects it into `ServiceContext`:
-
-```ts
-handler: async (ctx, input) => {
-  const conditions = [];
-  if (ctx.dataScope === "own" && ctx.user) {
-    conditions.push(eq(records.userId, ctx.user.id));
-  }
-  // ... build query with conditions
-}
-```
-
-- `ctx.dataScope` — `'all'` | `'own'` | `undefined` (undefined for non-HTTP contexts like cron/queue)
-- JWKS-authenticated requests (from Builduo) default to `dataScope: 'all'`
-- If `resolvePermissionsWithScope` is not implemented on the resolver, all permissions default to `'all'`
-
-**Framework exports** for data scope:
-- `DataScope` type — `'all' | 'own'`
-- `ResolvedPermission` type — `{ action: string; dataScope: DataScope }`
-- `resolveDataScope(granted, required)` — pure function to compute effective scope
-- `RbacMiddleware.getDataScope(c)` — read scope from Hono context in custom middleware
+- `/mcp` is only reachable through the Builduo gateway. The gateway handles OAuth with Claude/ChatGPT, checks who may use the app, strips client headers and adds signed `X-Builduo-User-*` / `X-Builduo-Tenant` headers. The framework verifies the signature (HMAC, 60-second window) and fills `ctx.user` / `ctx.tenant`. Never read identity from anything else.
+- API routes (`auth: true`) accept Builduo-signed JWTs and Builduo API tokens.
+- `/api/external/*` is Builduo's admin channel (JWKS-verified).
+- There are no user accounts, login pages, roles or permissions in the app. Do not add any.
 
 ### Error Handling
 
@@ -209,7 +139,7 @@ pnpm run cf-typegen               # regenerate worker-configuration.d.ts from wr
 
 # Scaffolding
 pnpm run scaffold:module <name>   # scaffold a new module (does NOT register schema — see above)
-pnpm run scaffold:service <module> <service> [--method GET|POST|...] [--mcp] [--cron "..."] [--queue <name>] [--ws]
+pnpm run scaffold:service <module> <service> [--method GET|POST|...] [--mcp] [--cron "..."] [--queue <name>]
 
 # Module Repository
 pnpm run repo:list                # list available pre-built modules
@@ -220,7 +150,6 @@ pnpm run db:generate              # generate SQL migration from schema diff
 pnpm run db:migrate               # apply pending migrations
 pnpm run db:push                  # push schema directly (dev only, no migration file)
 pnpm run db:studio                # launch Drizzle Studio GUI
-pnpm run db:seed:permissions      # auto-discover permissions from services and seed to DB + create admin role
 
 # Quality
 pnpm test                         # vitest --run (single pass, no watch)
@@ -236,13 +165,11 @@ pnpm export                       # export project via scripts/export-project.ts
 - Use `.js` extensions in all imports (TypeScript with ESM resolution)
 - Services are one-per-file in `services/` directories
 - DB schemas use Drizzle `pgTable` with UUIDs (v7, time-ordered), timestamps (`created_at`, `updated_at`). 
-- Permission strings: `module:action` format, lowercase with hyphens
 - Module/service names: lowercase with hyphens (validated by scaffold scripts)
 - Auth defaults to `true` on API routes — set `auth: false` to make public
-- Tests are colocated (e.g. `create-role.test.ts` next to `create-role.ts`)
+- Tests are colocated (e.g. `add-invoice.test.ts` next to `add-invoice.ts`)
 - Local secrets go in `.dev.vars` (Cloudflare convention), NOT `.env`
 - After adding/changing bindings in `wrangler.jsonc`, run `pnpm run cf-typegen`
-- After adding a new Durable Object class, add a migration entry in `wrangler.jsonc` under `"migrations"` with an incremented tag
 
 ## Workspace Structure
 
@@ -252,20 +179,16 @@ The `@buildee/framework` package is a local workspace dependency. It is NOT publ
 
 Available helpers — use these before writing your own:
 
-- `auth.ts` — better-auth instance factory (per-request, env-bound)
-- `auth-client.ts` — client-side auth helpers
-- `crypto.ts` — RSA-OAEP password encryption/decryption
 - `mailer.ts` — SMTP email via `worker-mailer`
 - `object-manager.ts` — R2 get/upload/delete helpers with MIME detection
-- `scraper.ts` — browser automation via Playwright + Stagehand
-- `workers-ai-client.ts` — Stagehand `LLMClient` adapter for Workers AI binding
-- `ctx.oomol` — pre-scoped OpenConnector integrations client for the current user (Gmail, Notion, Slack, etc.); injected by the framework, only present on authenticated HTTP requests
+- Browser scraping (Stagehand + Browser Rendering) is the installable `browser-scraper` module
+- `ctx.oomol` — OpenConnector client for the project's connected accounts (Gmail, Notion, Slack, etc.); injected by the framework
 
 ## Key Implementation Details
 
 - **UUIDs are v7** — time-ordered. Do not use v4. When declared in schema, `defaultRandom()` MUST be used. for example `uuid("id").defaultRandom().primaryKey()`.
-- **Zod v4 is primary** — `import { z } from "zod"` gives you Zod 4. A `zod3` alias (`npm:zod@3`) exists for better-auth adapter compatibility only.
-- **Social auth is conditional** — providers only activate when `SOCIAL_<PROVIDER>_ENABLED=true` AND credentials are set.
+- **Zod v4** — `import { z } from "zod"`.
+- **Database only when needed** — an app whose tools store nothing deploys without one. Using `ctx.db` or adding `schemas/db.ts` to a module makes Builduo provision Postgres on the next deploy.
 - **SSR pages** — uses `hono/jsx-renderer` + `vite-ssr-components`. Pages live in `src/pages/`, static assets in `public/`.
 - **`defineModule()` metadata** — the `env` array declares required env vars (name, type, description, required). The `dependencies` array lists npm packages the module needs. Both are used by `repo:install` for validation and merging.
 
@@ -385,7 +308,7 @@ const ui: UiSchema = {
 
 ### Form Mode (`mode: 'form'`)
 
-Shows the UI **before** tool execution so the user fills input via the iframe instead of the orchestrator asking in chat.
+Shows the UI **before** tool execution so the user fills input via the iframe instead of the AI client asking for it in conversation.
 
 ```typescript
 exposure: {
@@ -398,7 +321,7 @@ exposure: {
 ```
 
 When `mode: 'form'`:
-- The orchestrator does NOT execute the handler. It returns immediately with a signal.
+- The server does NOT run the handler on that first call. It returns immediately with a signal.
 - The iframe renders a form (auto-generated from the tool's `inputSchema`).
 - The user fills and submits the form → the iframe calls the tool via MCP → handler executes.
 - After execution, the iframe transitions to show the result UI (if handler returns `ui`).
@@ -462,29 +385,29 @@ Priority: `customHtml` > `ui` schema > auto-generated form / raw JSON fallback.
 
 ## Multipart/Form-Data Endpoints
 
-LLM tool-calling interfaces only support JSON inputs — they cannot send binary data or `multipart/form-data` requests directly. When a service accepts file uploads (images, documents, etc.) via `multipart/form-data`, the coder **must** provide an MCP UI (`ui: { enabled: true, mode: 'form' }`) with a `customHtml` form that includes `<input type="file">` fields. This allows the user to upload files through the iframe rather than relying on the orchestrator (which cannot handle binary payloads).
+LLM tool-calling interfaces only support JSON inputs — they cannot send binary data or `multipart/form-data` requests directly. When a service accepts file uploads (images, documents, etc.) via `multipart/form-data`, the coder **must** provide an MCP UI (`ui: { enabled: true, mode: 'form' }`) with a `customHtml` form that includes `<input type="file">` fields. This allows the user to upload files through the iframe rather than relying on the AI client (which cannot send binary payloads).
 
-**Rule:** Any endpoint that accepts `multipart/form-data` MUST have an accompanying MCP UI form as its primary interaction method. The orchestrator should call the tool to surface the UI, and the user completes the upload through the rendered form.
+**Rule:** Any endpoint that accepts `multipart/form-data` MUST have an accompanying MCP UI form as its primary interaction method. The AI client calls the tool to surface the UI, and the user completes the upload through the rendered form.
 
 
 ## External Integrations (OpenConnector)
 
-Call third-party APIs (Gmail, Notion, Slack, etc.) through OpenConnector using the user's connected accounts. Each user connects their integrations in Builduo — the generated app uses them per-user automatically.
+Call third-party APIs (Gmail, Notion, Slack, etc.) through OpenConnector using the accounts the app's owner connected to the project in Builduo (Settings → Connected accounts). Every caller's tool calls act through those same accounts, and the consent screen tells people so.
 
 ### Setup
 
-No setup needed in the generated app. `OPEN_CONNECTOR_URL` is injected automatically when the project is deployed from Builduo. Each user's runtime token is provisioned per-user by Builduo and injected by the framework as `ctx.oomol` — you never construct a client or pass a user ID. Users connect their accounts via the Integrations tab in the Builduo dashboard.
+No setup needed in the generated app. Builduo sets the OpenConnector URL, the project's runtime token (scoped to the project's connections) and its connection name as worker secrets; the framework builds `ctx.oomol` from them. You never construct a client or choose an account.
 
 ### Usage
 
-Use the pre-scoped client `ctx.oomol` — it is bound to the current authenticated user's own connections. Do not construct a client and do not pass a user ID; the framework wires it to the session-verified user.
+Use `ctx.oomol` — it is bound to the project's connected accounts. Do not construct a client and do not pass an account or user id.
 
 ```ts
 // In a service handler:
 handler: async (ctx, input) => {
   if (!ctx.oomol) {
-    // No authenticated user / integrations unavailable (e.g. cron, queue).
-    throw new Error("Integrations require an authenticated request");
+    // Nobody has connected an account to this project yet
+    throw new Error("Connect a Gmail account to this app in Builduo first");
   }
   const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
   return { threads };
@@ -493,7 +416,7 @@ handler: async (ctx, input) => {
 
 ### API Pattern
 
-`ctx.oomol.{service}.{action}(input)` calls OpenConnector's `POST /v1/actions/{service}.{action}` with the current user's connection.
+`ctx.oomol.{service}.{action}(input)` calls OpenConnector's `POST /v1/actions/{service}.{action}` with the project's connection.
 
 - `service` — Provider name (e.g. `gmail`, `notion`, `slack`, `github`)
 - `action` — Action name (e.g. `search_threads`, `create_page`, `send_message`)
@@ -501,8 +424,8 @@ handler: async (ctx, input) => {
 
 ### Important Notes
 
-- Integrations are per-user and only available on authenticated HTTP requests (`ctx.user` present). `ctx.oomol` is `undefined` in cron and queue contexts — guard for it before use.
-- Never construct an integrations client and never pass a user ID. The framework binds `ctx.oomol` to the session/JWKS-verified user, so a request cannot act on another user's connections.
+- Integrations belong to the project, not the caller: every caller (and cron/queue runs) acts through the same connected accounts. `ctx.oomol` is `undefined` until an account is connected — guard for it.
+- Never construct an integrations client. Per-caller accounts ("each user links their own") are not supported yet.
 - The user must connect the integration in Builduo first. If not connected, calls fail (e.g. a 404 error).
 - Available actions depend on the provider. Use OpenConnector's action catalog to discover available actions and their input schemas.
 
@@ -520,7 +443,7 @@ export const searchEmails = defineService({
     mcp: { name: "search_emails", description: "Search Gmail threads" },
   },
   handler: async (ctx, input) => {
-    if (!ctx.oomol) throw new Error("Integrations require an authenticated request");
+    if (!ctx.oomol) throw new Error("Connect a Gmail account to this app in Builduo first");
     const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
     return { threads };
   },
