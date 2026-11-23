@@ -1,0 +1,311 @@
+# Buildee app guide
+
+This project is a **Buildee app**: a custom MCP server ("tools") that runs on Cloudflare Workers and
+is hosted by Builduo. People use its tools from Claude, ChatGPT or any MCP client. Builduo's
+gateway signs them in, checks they may use the app and tells the app who they are.
+
+You write tools. Builduo handles sign-in, hosting, the database, secrets, email and logs.
+
+## The short version
+
+- Tools live in **`src/tools.ts`**, one `tool({...})` each, registered with `defineTools([...])`.
+- A tool has a `name` (snake_case verb: `add_invoice`), a `description` the model reads, a Zod
+  `input` object and an async `handler(input, ctx)`.
+- Everything a handler needs is on `ctx`: who is calling (`ctx.user`), the data scope
+  (`ctx.tenant`), the database (`ctx.db`), secrets, email, files, models and connected accounts.
+- Never use `process.env`, raw Cloudflare bindings (`env.*`) or your own auth. Use `ctx`.
+- Check your work with `npx tsc --noEmit`; run it locally with `buildee dev`.
+
+## A complete tool
+
+```ts
+// src/tools.ts
+import { z } from "zod";
+import { and, eq } from "drizzle-orm";
+import { defineTools, tool } from "@buildee/framework";
+import { invoices } from "./db/schema.js";
+
+export default defineTools([
+  tool({
+    name: "add_invoice",
+    description: "Record an invoice sent to a client. Amount is in the invoice currency.",
+    input: z.object({
+      client: z.string().min(1).describe("Client name"),
+      amount: z.number().positive().describe("Amount due"),
+      dueDate: z.iso.date().describe("Due date, YYYY-MM-DD"),
+    }),
+    handler: async (input, ctx) => {
+      const [row] = await ctx.db
+        .insert(invoices)
+        .values({ ...input, tenantId: ctx.tenant!.id, userId: ctx.user!.id })
+        .returning();
+      return { invoice: row };
+    },
+  }),
+
+  tool({
+    name: "list_invoices",
+    description: "List the caller's invoices, newest first.",
+    input: z.object({ unpaidOnly: z.boolean().optional() }),
+    handler: async (input, ctx) => {
+      const mine = and(eq(invoices.tenantId, ctx.tenant!.id), eq(invoices.userId, ctx.user!.id));
+      const rows = await ctx.db
+        .select()
+        .from(invoices)
+        .where(input.unpaidOnly ? and(mine, eq(invoices.paid, false)) : mine);
+      return { invoices: rows };
+    },
+  }),
+]);
+```
+
+`src/app.config.ts` imports this file and lists it in `modules`; you don't need to touch
+`src/index.ts`.
+
+## `tool({...})` options
+
+| Option | Required | What it does |
+|---|---|---|
+| `name` | yes | What the model calls. Letters, digits, `_`, `-`; use snake_case verbs. Unique per app. |
+| `description` | yes | When and why to use the tool. The model decides from this alone: say what it returns and any limits. |
+| `input` | yes | `z.object({...})`. Use `.describe()` on fields; the model sees it. Input is validated before your handler runs. |
+| `output` | no | `z.object({...})`. When set, clients get the result as structured content, validated against it. |
+| `ui` | no | `true` or `{ mode: "form" \| "result", customHtml? }`: an interactive MCP Apps view (see below). |
+| `scopes` | no | Scopes a caller will need, e.g. `["invoices:write"]`. Recorded now; enforced in a later release. |
+| `handler` | yes | `async (input, ctx) => result`. Return plain JSON-serializable data. Throw an `Error` to fail the call; its message goes back to the client. |
+
+`defineTools(tools, { secrets })` registers the list as the app's `tools` module. Declare every
+secret the tools read in `secrets` (see Secrets).
+
+## `ctx`: what a handler gets
+
+| Property | What it is |
+|---|---|
+| `ctx.user` | The person calling: `{ id, email, name }`. `id` is their id **in this app**: stable, opaque, different in every other app. Set on every MCP call; in a scheduled run it is the person who scheduled it. |
+| `ctx.tenant` | `{ id }`: the data scope (for now, the app itself). |
+| `ctx.db` | Drizzle client for the app's Postgres database. If the app has none, reading it throws an error that says how to get one. |
+| `ctx.secrets` | `get(name)` → value or `undefined`; `require(name)` → value, or throws saying where to set it. |
+| `ctx.notify(user, message)` | Emails a person who uses this app from Builduo's sender. No mail setup needed. |
+| `ctx.storage` | Files: `put(key, body, { contentType })`, `get(key)` → `{ text(), arrayBuffer(), body, size } \| null`, `list({ prefix })`, `delete(key)`. |
+| `ctx.ai` | Models: `generate({ prompt, system?, messages?, model? })` → `{ text }`; `embed(texts)` → `number[][]`. |
+| `ctx.oomol` | Client for third-party accounts the app's owner connected (Gmail, Notion, Slack…). `undefined` until one is connected. |
+| `ctx.enqueue(queue, payload)` | Hand work to a queue-exposed service (for long jobs; see Modules). |
+| `ctx.waitUntil(promise)` | Keep work running after the response is sent. |
+
+### Keying data by person
+
+Store `tenantId` and, when a row belongs to one person, `userId` on every row, and filter by
+both on every read and write. One app serves many people; never return another person's rows.
+
+```ts
+const mine = and(eq(invoices.tenantId, ctx.tenant!.id), eq(invoices.userId, ctx.user!.id));
+await ctx.db.update(invoices).set({ paid: true }).where(and(mine, eq(invoices.id, input.id)));
+```
+
+## Database
+
+Tables are Drizzle `pgTable` definitions in **`src/db/schema.ts`** (the file `drizzle.config.ts`
+points to). Builduo creates a Postgres database the first time the app's tools use `ctx.db` and
+applies the schema on every deploy. Apps that store nothing never get one.
+
+```ts
+// src/db/schema.ts
+import { boolean, date, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+
+export const invoices = pgTable("invoices", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: text("tenant_id").notNull(),
+  userId: text("user_id").notNull(),
+  client: text("client").notNull(),
+  amount: numeric("amount", { mode: "number" }).notNull(),
+  dueDate: date("due_date").notNull(),
+  paid: boolean("paid").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+```
+
+- Primary keys: `uuid("id").defaultRandom().primaryKey()`.
+- Add `created_at`; add `updated_at` when rows change.
+- Schema changes are applied by `drizzle-kit push` on deploy. Prefer adding columns (nullable or
+  with a default) over renaming or dropping them: existing rows must survive.
+- Locally, put a `DATABASE_URL` in `.dev.vars` to use a database with `buildee dev`.
+
+## Secrets
+
+API keys and passwords are never written in code, chat or the repo. Declare them by name:
+
+```ts
+export default defineTools([...], {
+  secrets: { STRIPE_KEY: "Stripe secret key, used by charge_invoice" },
+});
+
+// in a handler
+const key = ctx.secrets.require("STRIPE_KEY");
+```
+
+The owner sets values in the Builduo dashboard (project → Settings → Secrets) or with
+`buildee secrets set STRIPE_KEY`. Builduo refuses to deploy while a declared secret is missing and
+says which. Locally, put values in `.dev.vars` (never committed).
+
+## Email: `ctx.notify`
+
+```ts
+await ctx.notify(ctx.user!, "2 invoices are overdue");
+await ctx.notify(ctx.user!, { subject: "Overdue invoices", text: lines.join("\n") });
+```
+
+- Sends from Builduo; rate-limited per app. Throws `NotifyError` (with `status` and `code`) when
+  Builduo refuses: unknown person, no longer allowed to use the app, or limit reached.
+- **Never swallow a failure silently.** If the email is a side effect the tool can live without,
+  catch the error, log it with `console.error` (it shows in the app's logs) and say in the
+  result that the email wasn't sent and why:
+
+```ts
+let emailed = false;
+let emailError: string | undefined;
+try {
+  await ctx.notify(ctx.user!, { subject: "Overdue invoices", text });
+  emailed = true;
+} catch (err) {
+  emailError = err instanceof Error ? err.message : String(err);
+  console.error("[list_overdue] email not sent:", err);
+}
+return { overdue, emailed, ...(emailError ? { emailError } : {}) };
+```
+
+Scheduled runs (people schedule a tool from Claude with Builduo's `schedule_tool`) call the tool
+as the person who scheduled it, so `ctx.user` is who to email.
+
+## Connected accounts: `ctx.oomol`
+
+Third-party APIs go through the accounts the app's owner connected in Builduo (Settings →
+Connected accounts). Every caller acts through those same accounts.
+
+```ts
+if (!ctx.oomol) throw new Error("Connect a Gmail account to this app in Builduo first");
+const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
+```
+
+Calls are `ctx.oomol.<service>.<action>(input)`. Never construct a client or pass an account id.
+
+## Files and models
+
+```ts
+await ctx.storage.put(`receipts/${id}.pdf`, bytes, { contentType: "application/pdf" });
+const file = await ctx.storage.get(`receipts/${id}.pdf`); // null when missing
+
+const { text } = await ctx.ai.generate({ system: "Answer in one sentence.", prompt: input.question });
+const [vector] = await ctx.ai.embed([input.text]);
+```
+
+Key stored files by tenant (and user) the same way as rows: `${ctx.tenant!.id}/${ctx.user!.id}/…`.
+
+## Interactive UI (MCP Apps)
+
+Set `ui: true` and return a `ui` field (type `UiSchema` from `@buildee/framework`) next to the
+data. Clients that support MCP Apps render it; others show the data.
+
+```ts
+tool({
+  name: "show_invoices",
+  description: "Show the caller's invoices as a table",
+  input: z.object({}),
+  ui: true,
+  handler: async (_input, ctx) => {
+    const rows = await listMine(ctx);
+    const ui: UiSchema = {
+      type: "table",
+      columns: [
+        { key: "client", label: "Client" },
+        { key: "amount", label: "Amount", format: "number" },
+        { key: "dueDate", label: "Due", format: "date" },
+      ],
+      rows,
+      rowActions: [{ type: "button", label: "Mark paid", action: { tool: "mark_paid", argsFromRow: ["id"] } }],
+      emptyMessage: "No invoices yet.",
+    };
+    return { invoices: rows, ui };
+  },
+});
+```
+
+Components: `text` (`content`, `variant`), `button` (`label`, `action: { tool, args?, argsFromRow? }`,
+`variant`, `confirm`), `card` (`title`, `description`, `children`), `table` (`columns`, `rows`,
+`rowActions`, `emptyMessage`; column `format`: `text`, `date`, `number`, `badge`), `form`
+(`fields`, `action: { submitTool }`, `submitLabel`; field `type`: `text`, `number`, `email`,
+`select`, `textarea`, `checkbox`), `container` (`direction`, `children`). `UiSchema` is one
+component or an array.
+
+`ui: { mode: "form" }` shows a form generated from `input` **before** the handler runs (the user
+fills it in instead of the model asking). `customHtml` replaces the generated view; in it, use
+`<form data-submit-tool="tool_name">` and `<button data-action='{"tool":"x","args":{}}'>`.
+File uploads need a form-mode UI with `<input type="file">`: models can't send binary input.
+
+## Growing beyond one file
+
+`src/tools.ts` can import helpers from other files, and tools can be split into `src/tools/*.ts`
+files whose arrays you spread into one `defineTools([...])`. For REST routes, cron jobs and queue
+workers, use modules:
+
+```
+src/modules/<name>/
+├── module.config.ts    # defineModule({ name, env, dependencies, services: [...] })
+├── schemas/db.ts       # pgTable definitions (re-export them from src/db/schema.ts)
+└── services/<service>.ts
+```
+
+```ts
+import { defineService } from "@buildee/framework";
+
+export const nightlyReport = defineService({
+  inputSchema: z.object({}),
+  outputSchema: z.object({ sent: z.number() }),
+  exposure: {
+    // any of: mcp: { name, description }, api: { path, method, auth? }, schedule: { cron }, queue: { name }
+    schedule: { cron: "0 7 * * *" },
+  },
+  handler: async (ctx, input) => ({ sent: 0 }), // note: (ctx, input) for services
+});
+```
+
+List modules in `modules` in `src/app.config.ts`. A module's tables live in its `schemas/db.ts` and
+must be re-exported from `src/db/schema.ts` (`export * from "../modules/<name>/schemas/db.js";`).
+Projects that already use modules keep that structure; new tools may go in `src/tools.ts`.
+Cron and queue runs have no `ctx.user`.
+
+`features.mcpTools` in `src/app.config.ts` (optional) is an allowlist of tool names served on
+`/mcp`; omit it to serve every tool.
+
+## How people reach the app
+
+- `/mcp` is only reachable through the Builduo gateway, which runs OAuth with the client, checks
+  the app's access settings (owner only by default) and adds signed identity headers. The
+  framework verifies them and fills `ctx.user` and `ctx.tenant`. Never read identity from request
+  headers, input or anything else.
+- The app has no accounts, login pages, roles or permissions. Don't add any.
+- Each app gets a permanent URL `https://<slug>.<apps domain>`; people add `<url>/mcp` to their
+  client ("Add to Claude" links and `claude mcp add` lines are in the dashboard and CLI output).
+
+## Working on the project
+
+```bash
+npx tsc --noEmit         # type-check: run after every change
+buildee dev              # run locally with a test user; prints the MCP URL and an Inspector link
+buildee deploy           # ship it (refused if the project changed since your last pull)
+buildee pull             # fetch the latest code from Builduo (e.g. after a change made from Claude)
+buildee secrets set NAME # set a secret (prompted, never echoed)
+buildee logs             # recent tool calls and errors
+```
+
+## Rules
+
+- TypeScript, ESM, Zod v4 (`import { z } from "zod"`). Relative imports end in `.js`.
+- Import the framework as `@buildee/framework`, never by relative path.
+- Tools return data, not prose for the user; keep results small (page long lists).
+- Validate with Zod, not by hand. Describe fields so the model fills them correctly.
+- Every query is scoped by `tenantId` (and `userId` for personal data).
+- Throw `Error`s with messages a person can act on; log unexpected failures with `console.error`.
+- No `process.env`, no `env.*` bindings, no raw `fetch` to Builduo: use `ctx`.
+- No secrets in code, comments, tests or `wrangler.jsonc`.
+- Don't edit `AGENTS.md`, `CLAUDE.md`, `.env*` or `.dev.vars`.
+- Only Workers-compatible packages (no native modules, no filesystem, no child processes).

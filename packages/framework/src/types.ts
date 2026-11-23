@@ -1,3 +1,4 @@
+import "./globals.js";
 import type { Notify } from "./notify.js";
 import { z } from "zod";
 import type { DrizzleClient } from "./database.js";

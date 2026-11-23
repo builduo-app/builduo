@@ -1,0 +1,11 @@
+{
+  // The published build (pnpm pack / publish): JS + declarations in dist/.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "noEmit": false
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/*.test.ts", "src/mcp-app-ui/**", "node_modules", "dist", "dist-mcp-app"]
+}

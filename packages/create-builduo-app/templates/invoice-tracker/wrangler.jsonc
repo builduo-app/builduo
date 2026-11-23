@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The worker name for local dev. Builduo names the deployed worker itself.
+  "name": "invoice-tracker",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-08-03",
+  "compatibility_flags": ["nodejs_compat_v2"]
+}

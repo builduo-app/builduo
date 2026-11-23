@@ -32,7 +32,7 @@ export default defineTools([
     input: z.object({
       client: z.string().min(1).describe("Client name"),
       amount: z.number().positive().describe("Amount due"),
-      dueDate: z.string().date().describe("Due date, YYYY-MM-DD"),
+      dueDate: z.iso.date().describe("Due date, YYYY-MM-DD"),
     }),
     handler: async (input, ctx) => {
       const [row] = await ctx.db
