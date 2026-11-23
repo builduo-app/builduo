@@ -95,7 +95,7 @@ All scaffolded services include `exposure.mcp` by default. Visibility on the `/m
 Injected into every handler:
 
 ```ts
-{ db, r2, ai, env, user?, oomol?, waitUntil, enqueue }
+{ db, r2, ai, env, user?, tenant?, oomol?, notify, waitUntil, enqueue }
 ```
 
 - `db` — DrizzleClient (PostgresJsDatabase)
@@ -105,6 +105,7 @@ Injected into every handler:
 - `user` — who is calling. On MCP tools: the person using the tool from Claude/ChatGPT, verified by the gateway. `user.id` is their id **in this app** (stable, opaque, different in every app), plus `email`, `name`. Undefined in cron/queue.
 - `tenant` — `{ id }`, the data scope. Store data keyed by `tenant.id` and, when it belongs to one person, `user.id`.
 - `oomol` — OpenConnector client for the accounts connected to this project (the owner's), the same for every caller and in cron/queue; undefined when none are connected
+- `notify(user, message)` — email a person who uses this app, from Builduo's sender (no mail secrets needed): `await ctx.notify(ctx.user, "2 invoices are overdue")` or `{ subject, text }`. Rate-limited per app; throws `NotifyError` if refused. Scheduled runs (Builduo's schedule_tool) run as the person who scheduled them, so `ctx.user` is who to notify
 - `enqueue(queueName, payload)` — send to a named queue
 
 ### Framework Components (`@buildee/framework`)

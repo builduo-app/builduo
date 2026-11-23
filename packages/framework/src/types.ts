@@ -1,3 +1,4 @@
+import type { Notify } from "./notify.js";
 import { z } from "zod";
 import type { DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
@@ -80,6 +81,13 @@ export interface ServiceContext {
    * no connected accounts.
    */
   oomol?: IntegrationsClient;
+  /**
+   * Email a person who uses this app, from Builduo's mail sender (no mail credentials needed).
+   * Pass `ctx.user` (in a scheduled run that is the person who scheduled it) and a message:
+   * `await ctx.notify(ctx.user, "2 invoices are overdue")`. Rate-limited per app; throws
+   * NotifyError when Builduo refuses (unknown person, no longer allowed, limit reached).
+   */
+  notify: Notify;
   waitUntil: (promise: Promise<unknown>) => void;
   /**
    * Enqueue a message to a named queue for async processing.

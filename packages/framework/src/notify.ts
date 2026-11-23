@@ -1,0 +1,98 @@
+/**
+ * ctx.notify (D13): email someone using this app from Builduo's own mail sender, so the app needs
+ * no mail credentials. The person is identified by their pairwise id in this app (`ctx.user.id`,
+ * or the id a scheduled run received); Builduo maps it to their email, checks they may still use
+ * the app, rate-limits per app and logs the notification.
+ *
+ * The request is signed with the app's gateway secret (the same HMAC as jobs and identity
+ * headers), so Builduo knows which app sent it.
+ */
+import { gatewaySecrets } from "./gateway-auth.js";
+import { APP_SIGNATURE_HEADER, APP_WORKER_HEADER, signAppRequest } from "./gateway-contract.js";
+
+export const NOTIFY_PATH = "/api/apps/notify";
+
+/** Who to notify: the caller (`ctx.user`) or a pairwise user id. */
+export type NotifyRecipient = string | { id: string };
+/** A plain message, or a subject and text. */
+export type NotifyMessage = string | { subject?: string; text: string };
+
+export interface NotifyResult {
+  id: string;
+  status: "sent";
+}
+
+export class NotifyError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code: string,
+  ) {
+    super(message);
+    this.name = "NotifyError";
+  }
+}
+
+export type Notify = (user: NotifyRecipient, message: NotifyMessage) => Promise<NotifyResult>;
+
+/** Builduo's origin: BUILDUO_URL, else the origin of JWKS_URL (both set by Builduo). */
+export function builduoOrigin(env: Record<string, unknown>): string | null {
+  const explicit = env["BUILDUO_URL"];
+  if (typeof explicit === "string" && explicit) return explicit.replace(/\/+$/, "");
+  const jwks = env["JWKS_URL"];
+  if (typeof jwks === "string" && jwks) {
+    try {
+      return new URL(jwks).origin;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function createNotifier(env: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Notify {
+  return async (user, message) => {
+    const to = typeof user === "string" ? user : user?.id;
+    if (!to) throw new NotifyError("ctx.notify needs a user: pass ctx.user (or a user id)", 400, "NO_RECIPIENT");
+    const { subject, text } = typeof message === "string" ? { subject: undefined, text: message } : message;
+    if (!text) throw new NotifyError("ctx.notify needs a message", 400, "EMPTY_MESSAGE");
+
+    const origin = builduoOrigin(env);
+    const worker = typeof env["WORKER_NAME"] === "string" ? (env["WORKER_NAME"] as string) : "";
+    const [secret] = gatewaySecrets(env);
+    if (!origin || !worker || !secret) {
+      throw new NotifyError(
+        "ctx.notify isn't available: the app is missing BUILDUO_URL/JWKS_URL, WORKER_NAME or its gateway secret (set by Builduo on deploy)",
+        500,
+        "NOT_CONFIGURED",
+      );
+    }
+
+    const body = JSON.stringify({ to, subject, text });
+    const signature = await signAppRequest(secret, { worker, method: "POST", path: NOTIFY_PATH, body });
+    const res = await fetchImpl(`${origin}${NOTIFY_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        [APP_WORKER_HEADER]: worker,
+        [APP_SIGNATURE_HEADER]: signature,
+      },
+      body,
+    });
+    let payload: Record<string, unknown> = {};
+    try {
+      payload = (await res.json()) as Record<string, unknown>;
+    } catch {
+      // Non-JSON answer: reported below by status
+    }
+    if (!res.ok) {
+      throw new NotifyError(
+        typeof payload.message === "string" ? payload.message : `Builduo answered ${res.status}`,
+        res.status,
+        typeof payload.code === "string" ? payload.code : "FAILED",
+      );
+    }
+    return { id: String(payload.id ?? ""), status: "sent" };
+  };
+}

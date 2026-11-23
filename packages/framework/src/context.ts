@@ -2,6 +2,7 @@ import type { ServiceContext } from "./types.js";
 import { createIntegrationsClient, type IntegrationsEnv } from "./integrations.js";
 import { gatewaySecrets } from "./gateway-auth.js";
 import { signJob } from "./gateway-contract.js";
+import { createNotifier } from "./notify.js";
 
 /**
  * The message envelope sent to the queue when running in Workers for Platforms mode.
@@ -54,6 +55,7 @@ export function createServiceContext(
     tenant: overrides?.tenant,
     request: overrides?.request,
     oomol,
+    notify: createNotifier(env as unknown as Record<string, unknown>),
     waitUntil: ctx.waitUntil.bind(ctx),
     enqueue: async <T>(queueName: string, payload: T): Promise<void> => {
       const queue = (env as Record<string, unknown>)[queueName] as
