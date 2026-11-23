@@ -3,23 +3,45 @@
   "version": "0.1.0",
   "description": "Verify the Builduo gateway's signed identity headers in any TypeScript MCP server",
   "license": "Apache-2.0",
-  "keywords": ["mcp", "builduo", "buildee", "auth", "cloudflare-workers"],
+  "keywords": [
+    "mcp",
+    "builduo",
+    "buildee",
+    "auth",
+    "cloudflare-workers"
+  ],
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "publishConfig": {
     "access": "public",
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
-    "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } }
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "sideEffects": false,
   "scripts": {
     "sync": "node -e \"const fs=require('fs');fs.writeFileSync('src/contract.ts','// GENERATED from packages/framework/src/gateway-contract.ts by `pnpm run sync`. Do not edit:\\n// the framework\\'s test fails when this copy drifts.\\n'+fs.readFileSync('../framework/src/gateway-contract.ts','utf8'))\"",
     "build": "tsc -p tsconfig.json",
     "prepack": "rm -rf dist && tsc -p tsconfig.json"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
 }

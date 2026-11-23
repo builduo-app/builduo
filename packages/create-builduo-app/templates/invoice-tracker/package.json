@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "@buildee/cli": "^0.1.0",
-    "@cloudflare/workers-types": "^4.20260424.1",
+    "@cloudflare/workers-types": ">=4.20260424.1",
     "dotenv": "^16.5.0",
     "drizzle-kit": "^0.31.1",
     "typescript": "^5.8.0",
