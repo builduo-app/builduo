@@ -15,20 +15,14 @@
       "bucket_name": "buildee-storage",
     },
   ],
+  // Jobs (ctx.enqueue) go to the platform's shared job queue. Apps only produce: the
+  // queue-consumer router consumes it and calls this worker's /__jobs, which checks each
+  // job's signature. Don't add a consumer here.
   "queues": {
     "producers": [
       {
         "binding": "TASK_QUEUE",
-        "queue": "buildee-tasks",
-      },
-    ],
-    "consumers": [
-      {
-        "queue": "buildee-tasks",
-        "max_batch_size": 10,
-        "max_batch_timeout": 5,
-        "max_retries": 3,
-        "dead_letter_queue": "buildee-tasks-dlq",
+        "queue": "my-builduo-app-jobs",
       },
     ],
   },
