@@ -1,0 +1,176 @@
+/**
+ * buildee dev: the app under `wrangler dev`, behind a local stand-in for the Builduo gateway that
+ * signs every MCP request as a test user (so ctx.user works exactly as in production) and answers
+ * ctx.notify by printing the email instead of sending it.
+ */
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { forwardHeaders, isMcpPath, signIdentity, testUser } from "./gateway.mjs";
+import { builduoUrl, readCredentials, readLink } from "./config.mjs";
+import { CliError } from "./errors.mjs";
+
+const NOTIFY_PATH = "/api/apps/notify";
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function wranglerCommand(dir) {
+  if (process.env.BUILDEE_WRANGLER) return { cmd: process.execPath, args: [process.env.BUILDEE_WRANGLER] };
+  const local = path.join(dir, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
+  if (fs.existsSync(local)) return { cmd: local, args: [] };
+  return { cmd: process.platform === "win32" ? "npx.cmd" : "npx", args: ["--yes", "wrangler"] };
+}
+
+function workerName(dir) {
+  try {
+    const text = fs.readFileSync(path.join(dir, "wrangler.jsonc"), "utf8");
+    return text.match(/"name"\s*:\s*"([^"]+)"/)?.[1] ?? path.basename(dir);
+  } catch {
+    return path.basename(dir);
+  }
+}
+
+async function waitForUpstream(port, child, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new CliError(`wrangler dev exited (code ${child.exitCode}). See its output above.`);
+    try {
+      await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) });
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  throw new CliError("wrangler dev didn't start in time.");
+}
+
+export async function dev(dir, flags = {}, log = console.log) {
+  if (!fs.existsSync(path.join(dir, "wrangler.jsonc")) && !fs.existsSync(path.join(dir, "wrangler.json"))) {
+    throw new CliError("No wrangler.jsonc here. Run buildee dev in a Buildee project (npm create buildee-app).");
+  }
+  const port = Number(flags.port ?? 8787);
+  const upstreamPort = await freePort();
+  const secret = crypto.randomBytes(32).toString("hex");
+  const link = readLink(dir);
+  const mcpPath = flags["mcp-path"] ?? link?.mcpPath ?? "/mcp";
+  const logged = readCredentials(builduoUrl(flags, link));
+  const user = testUser({
+    email: flags["user-email"] ?? logged?.email ?? "dev@localhost",
+    name: flags["user-name"] ?? logged?.name ?? "Dev User",
+  });
+  const origin = `http://localhost:${port}`;
+  const name = workerName(dir);
+
+  const { cmd, args } = wranglerCommand(dir);
+  const child = spawn(
+    cmd,
+    [
+      ...args,
+      "dev",
+      "--port", String(upstreamPort),
+      "--ip", "127.0.0.1",
+      "--var", `BUILDUO_GATEWAY_SECRET:${secret}`,
+      "--var", `WORKER_NAME:${name}`,
+      "--var", `BUILDUO_URL:http://127.0.0.1:${port}`,
+      ...(flags["wrangler-args"] ? String(flags["wrangler-args"]).split(" ").filter(Boolean) : []),
+    ],
+    { cwd: dir, stdio: ["ignore", "inherit", "inherit"], env: process.env },
+  );
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", origin);
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const body = Buffer.concat(chunks);
+
+      if (req.method === "POST" && url.pathname === NOTIFY_PATH) {
+        // ctx.notify: print instead of emailing
+        let msg = {};
+        try {
+          msg = JSON.parse(body.toString("utf8"));
+        } catch {}
+        log(`\n[notify] email to ${msg.to === user.id ? user.email : msg.to}${msg.subject ? ` — ${msg.subject}` : ""}\n${msg.text ?? ""}\n`);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: `dev-${crypto.randomUUID()}`, status: "sent" }));
+        return;
+      }
+      if (url.pathname.startsWith("/__")) {
+        res.writeHead(404).end();
+        return;
+      }
+
+      const headers = forwardHeaders(req.headers);
+      if (isMcpPath(url.pathname, mcpPath)) {
+        Object.assign(headers, signIdentity(user, { secret, method: req.method ?? "GET", path: url.pathname }));
+      }
+      const upstream = await fetch(`http://127.0.0.1:${upstreamPort}${url.pathname}${url.search}`, {
+        method: req.method,
+        headers,
+        body: ["GET", "HEAD"].includes(req.method ?? "GET") ? undefined : body,
+        redirect: "manual",
+      });
+      const out = {};
+      upstream.headers.forEach((v, k) => {
+        if (!["content-encoding", "content-length", "transfer-encoding", "connection"].includes(k)) out[k] = v;
+      });
+      res.writeHead(upstream.status, out);
+      if (upstream.body) {
+        for await (const chunk of upstream.body) res.write(chunk);
+      }
+      res.end();
+    } catch (err) {
+      if (!res.headersSent) res.writeHead(502, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "bad_gateway", message: `The app isn't answering: ${err.message}` }));
+    }
+  });
+
+  const stop = () => {
+    server.close();
+    if (child.exitCode === null) child.kill("SIGTERM");
+  };
+  process.once("SIGINT", () => (stop(), process.exit(130)));
+  process.once("SIGTERM", () => (stop(), process.exit(143)));
+
+  await new Promise((resolve, reject) => {
+    server.once("error", (err) =>
+      reject(new CliError(err.code === "EADDRINUSE" ? `Port ${port} is in use. Try buildee dev --port ${port + 1}.` : err.message)),
+    );
+    server.listen(port, "127.0.0.1", resolve);
+  });
+
+  try {
+    await waitForUpstream(upstreamPort, child, Number(flags["start-timeout"] ?? 60) * 1000);
+  } catch (err) {
+    stop();
+    throw err;
+  }
+
+  const mcpUrl = `${origin}${mcpPath}`;
+  log(`
+buildee dev: ${name} is running
+
+  MCP URL      ${mcpUrl}
+  Signed in as ${user.name} <${user.email}> (test user; ctx.user.id = ${user.id})
+  Inspector    npx @modelcontextprotocol/inspector   → Transport: Streamable HTTP, URL: ${mcpUrl}
+  Claude Code  claude mcp add --transport http ${name}-dev ${mcpUrl}
+
+ctx.notify emails are printed here, not sent. Ctrl+C to stop.
+`);
+
+  await new Promise((resolve) => child.once("exit", resolve));
+  server.close();
+  return child.exitCode ?? 0;
+}

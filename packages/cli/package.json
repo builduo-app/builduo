@@ -1,0 +1,21 @@
+{
+  "name": "@buildee/cli",
+  "version": "0.1.0",
+  "description": "buildee: develop Buildee MCP servers locally and host them on Builduo",
+  "license": "Apache-2.0",
+  "keywords": ["mcp", "buildee", "builduo", "cli", "cloudflare-workers"],
+  "type": "module",
+  "bin": {
+    "buildee": "./bin/buildee.mjs"
+  },
+  "files": ["bin", "src", "README.md", "LICENSE"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
