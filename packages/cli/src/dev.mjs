@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { forwardHeaders, isMcpPath, signIdentity, testUser } from "./gateway.mjs";
@@ -56,6 +57,21 @@ async function waitForUpstream(port, child, timeoutMs) {
   throw new CliError("wrangler dev didn't start in time.");
 }
 
+/**
+ * The worker's local settings as a private env file: the project's .dev.vars (or .env, the files
+ * wrangler would read itself) followed by the dev gateway values, so ours win. Passed with
+ * --env-file so the secret never appears in the process list. Returns the file and a cleanup.
+ */
+function writeDevEnvFile(dir, values) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-dev-"));
+  fs.chmodSync(tmp, 0o700);
+  const file = path.join(tmp, "dev.env");
+  const own = [".dev.vars", ".env"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+  const lines = [own ? fs.readFileSync(own, "utf8").trimEnd() : "", ...Object.entries(values).map(([k, v]) => `${k}=${JSON.stringify(v)}`)];
+  fs.writeFileSync(file, lines.filter(Boolean).join("\n") + "\n", { mode: 0o600 });
+  return { file, cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }) };
+}
+
 export async function dev(dir, flags = {}, log = console.log) {
   if (!fs.existsSync(path.join(dir, "wrangler.jsonc")) && !fs.existsSync(path.join(dir, "wrangler.json"))) {
     throw new CliError("No wrangler.jsonc here. Run buildee dev in a Buildee project (npm create buildee-app).");
@@ -73,6 +89,11 @@ export async function dev(dir, flags = {}, log = console.log) {
   const origin = `http://localhost:${port}`;
   const name = workerName(dir);
 
+  const envFile = writeDevEnvFile(dir, {
+    BUILDUO_GATEWAY_SECRET: secret,
+    WORKER_NAME: name,
+    BUILDUO_URL: `http://127.0.0.1:${port}`,
+  });
   const { cmd, args } = wranglerCommand(dir);
   const child = spawn(
     cmd,
@@ -81,9 +102,7 @@ export async function dev(dir, flags = {}, log = console.log) {
       "dev",
       "--port", String(upstreamPort),
       "--ip", "127.0.0.1",
-      "--var", `BUILDUO_GATEWAY_SECRET:${secret}`,
-      "--var", `WORKER_NAME:${name}`,
-      "--var", `BUILDUO_URL:http://127.0.0.1:${port}`,
+      "--env-file", envFile.file,
       ...(flags["wrangler-args"] ? String(flags["wrangler-args"]).split(" ").filter(Boolean) : []),
     ],
     { cwd: dir, stdio: ["ignore", "inherit", "inherit"], env: process.env },
@@ -114,7 +133,7 @@ export async function dev(dir, flags = {}, log = console.log) {
 
       const headers = forwardHeaders(req.headers);
       if (isMcpPath(url.pathname, mcpPath)) {
-        Object.assign(headers, signIdentity(user, { secret, method: req.method ?? "GET", path: url.pathname }));
+        Object.assign(headers, await signIdentity(user, { secret, method: req.method ?? "GET", path: url.pathname }));
       }
       const upstream = await fetch(`http://127.0.0.1:${upstreamPort}${url.pathname}${url.search}`, {
         method: req.method,
@@ -140,7 +159,9 @@ export async function dev(dir, flags = {}, log = console.log) {
   const stop = () => {
     server.close();
     if (child.exitCode === null) child.kill("SIGTERM");
+    envFile.cleanup();
   };
+  child.once("exit", () => envFile.cleanup());
   process.once("SIGINT", () => (stop(), process.exit(130)));
   process.once("SIGTERM", () => (stop(), process.exit(143)));
 

@@ -3,19 +3,34 @@
   "version": "0.1.0",
   "description": "buildee: develop Buildee MCP servers locally and host them on Builduo",
   "license": "Apache-2.0",
-  "keywords": ["mcp", "buildee", "builduo", "cli", "cloudflare-workers"],
+  "keywords": [
+    "mcp",
+    "buildee",
+    "builduo",
+    "cli",
+    "cloudflare-workers"
+  ],
   "type": "module",
   "bin": {
     "buildee": "./bin/buildee.mjs"
   },
-  "files": ["bin", "src", "README.md", "LICENSE"],
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "pretest": "pnpm --filter @buildee/gateway-auth build"
   },
   "publishConfig": {
     "access": "public"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@buildee/gateway-auth": "workspace:^"
   }
 }

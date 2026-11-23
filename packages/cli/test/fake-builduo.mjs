@@ -73,14 +73,14 @@ export async function startFakeBuilduo(state = {}) {
       if (p === "/projects") return send(200, { projects: data.projects, nextCursor: null });
       if (p === "/projects/p1") return send(200, data.project);
       if (p === "/projects/p1/source") {
-        if (!data.source) return send(404, { error: "NO_REVISION", message: "This project has no deployed code yet, so there's nothing to pull." });
+        if (!data.source) return send(404, { code: "NO_REVISION", message: "This project has no deployed code yet, so there's nothing to pull." });
         return send(200, data.source);
       }
       if (p === "/projects/p1/secrets" && req.method === "GET") return send(200, { secrets: data.secrets, setUrl: `${origin}/projects/p1/workspace/settings` });
       const secret = p.match(/^\/projects\/p1\/secrets\/([A-Za-z_0-9]+)$/);
       if (secret && req.method === "PUT") return send(200, { name: secret[1], set: true, live: true });
       if (p === "/projects/p1/logs") return send(200, data.logs);
-      return send(404, { error: "NOT_FOUND", message: "Project not found" });
+      return send(404, { code: "NOT_FOUND", message: "Project not found" });
     }
     send(404, { error: "not_found" });
   });

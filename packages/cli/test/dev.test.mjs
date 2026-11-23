@@ -37,10 +37,13 @@ test("dev serves /mcp as a signed test user and prints ctx.notify", { skip: !has
 import { defineTools, tool } from "@buildee/framework";
 export default defineTools([
   tool({ name: "whoami", description: "Who is calling", input: z.object({}),
-    handler: async (_i, ctx) => { await ctx.notify(ctx.user!, { subject: "hi", text: "from dev" }); return { user: ctx.user, tenant: ctx.tenant }; } }),
+    handler: async (_i, ctx) => { await ctx.notify(ctx.user!, { subject: "hi", text: "from dev" }); return { user: ctx.user, tenant: ctx.tenant, myKey: ctx.secrets.get("MY_KEY") ?? null }; } }),
 ]);
 `,
   );
+
+  // The project's own local settings still reach the worker
+  fs.writeFileSync(path.join(dir, ".dev.vars"), 'MY_KEY="from-dev-vars"\n');
 
   const port = await freePort();
   const child = spawn(process.execPath, [BIN, "dev", "--port", String(port), "--user-email", "ana@example.com"], {
@@ -77,6 +80,13 @@ export default defineTools([
     assert.equal(result.user.authSource, "gateway");
     assert.match(result.user.id, /^ps_dev/);
     assert.equal(result.tenant.id, "dev-tenant");
+    assert.equal(result.myKey, "from-dev-vars");
+
+    // The dev gateway secret is passed in a private file, never on a command line
+    const ps = spawnSync("ps", ["-ax", "-o", "args"], { encoding: "utf8" }).stdout;
+    const workers = ps.split("\n").filter((l) => /wrangler|workerd/.test(l) && l.includes(dir));
+    assert.ok(workers.some((l) => l.includes("--env-file")), "wrangler gets the settings by file");
+    assert.deepEqual(workers.filter((l) => /BUILDUO_GATEWAY_SECRET|--var/.test(l)), []);
 
     await new Promise((r) => setTimeout(r, 300));
     assert.match(out, /\[notify\] email to ana@example\.com — hi\nfrom dev/);

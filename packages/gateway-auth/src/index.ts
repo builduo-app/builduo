@@ -18,7 +18,7 @@
  */
 import { GatewaySignatureError, verifyGatewayHeaders, type GatewayIdentity } from "./contract.js";
 
-export { GATEWAY_HEADERS, SIGNATURE_WINDOW_SECONDS, signGatewayHeaders } from "./contract.js";
+export { GATEWAY_HEADERS, GATEWAY_HEADER_PREFIX, SIGNATURE_WINDOW_SECONDS, signGatewayHeaders } from "./contract.js";
 export type { GatewayIdentity } from "./contract.js";
 export { GatewaySignatureError as GatewayAuthError };
 
