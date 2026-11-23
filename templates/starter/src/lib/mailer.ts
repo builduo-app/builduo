@@ -21,15 +21,18 @@ import { WorkerMailer, EmailOptions, WorkerMailerOptions } from "worker-mailer"
 
 
 const sendMail = async (env: CloudflareBindings, options: {mailerOptions?: WorkerMailerOptions, mailOptions: EmailOptions}) => {
+    // SMTP_* are optional settings (set in the dashboard), not bindings wrangler generates types for
+    const smtp = env as unknown as Record<string, string | undefined>
+    if (!smtp.SMTP_HOST) throw new Error("sendMail needs SMTP_HOST, SMTP_PORT, SMTP_USERNAME and SMTP_PASSWORD")
     const mailer = await WorkerMailer.connect({
         credentials: {
-            username: env.SMTP_USERNAME,
-            password: env.SMTP_PASSWORD,
+            username: smtp.SMTP_USERNAME ?? '',
+            password: smtp.SMTP_PASSWORD ?? '',
         },
         authType: options?.mailerOptions?.authType || 'plain',
         startTls: options?.mailerOptions?.startTls || false,
-        host: env.SMTP_HOST,
-        port: env.SMTP_PORT,
+        host: smtp.SMTP_HOST,
+        port: Number(smtp.SMTP_PORT || 587),
         secure: options?.mailerOptions?.secure || false,
         logLevel: 4
     })

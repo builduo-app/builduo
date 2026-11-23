@@ -47,18 +47,18 @@ export function createServiceContext(
   const oomol = createIntegrationsClient(env as unknown as IntegrationsEnv);
 
   return {
-    db: overrides?.db ?? null,
+    db: (overrides?.db ?? null) as ServiceContext["db"],
     r2: env.R2_BUCKET,
     ai: env.AI,
     env,
-    user: overrides?.user,
+    user: overrides?.user as ServiceContext["user"],
     tenant: overrides?.tenant,
     request: overrides?.request,
     oomol,
     notify: createNotifier(env as unknown as Record<string, unknown>),
     waitUntil: ctx.waitUntil.bind(ctx),
     enqueue: async <T>(queueName: string, payload: T): Promise<void> => {
-      const queue = (env as Record<string, unknown>)[queueName] as
+      const queue = (env as unknown as Record<string, unknown>)[queueName] as
         | Queue
         | undefined;
       if (!queue) {
@@ -70,7 +70,7 @@ export function createServiceContext(
       // ponytail: dual-mode queue dispatch. If WORKER_NAME is set we're in a WfP
       // dispatch namespace and need the envelope for the queue-consumer trampoline.
       // Otherwise we're a standalone worker consuming our own queue — no scriptName needed.
-      const scriptName = (env as Record<string, unknown>)["WORKER_NAME"] as
+      const scriptName = (env as unknown as Record<string, unknown>)["WORKER_NAME"] as
         | string
         | undefined;
 

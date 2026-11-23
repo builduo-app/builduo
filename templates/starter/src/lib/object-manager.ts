@@ -61,6 +61,7 @@ export const uploadObject = async (env: CloudflareBindings, file: File) => {
   const ext = fullName.split(".").pop();
   const path = `buildee/${fullName}.${ext}`;
   const r2Obj = await env.R2_BUCKET.put(path, fileBuffer);
+  if (!r2Obj) throw new Error(`Upload of ${fullName} failed`);
   return r2Obj.key;
 };
 

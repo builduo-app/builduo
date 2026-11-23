@@ -12,4 +12,6 @@
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx"
   },
+  // The worker's code only: scripts/ and the *.config.ts files run under Node, not in the Worker
+  "include": ["src", "worker-configuration.d.ts"]
 }

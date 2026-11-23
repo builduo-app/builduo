@@ -277,9 +277,10 @@ export class AppBuilder {
         }
 
         const formData = await c.req.formData();
-        const file = formData.get("file");
+        // workers-types types FormData values as strings; uploads arrive as File at runtime
+        const file: unknown = formData.get("file");
 
-        if (!file || !(file instanceof File)) {
+        if (!(file instanceof File)) {
           return c.json({ error: "Missing 'file' field in form data" }, 400);
         }
 
