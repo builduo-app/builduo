@@ -33,6 +33,10 @@ export interface ServiceExposure {
   mcp?: {
     name: string;
     description: string;
+    /** The service's outputSchema is advertised to clients and the result sent as structured content. */
+    structuredOutput?: boolean;
+    /** Scopes a caller needs (stored now; the gateway enforces them in a later phase). */
+    scopes?: string[];
     /** When true, the tool is registered as an MCP App — handler's `ui` return is rendered in external hosts via ui:// resource */
     ui?: {
       enabled: true;
@@ -58,7 +62,16 @@ export interface ServiceExposure {
 
 /** The typed context injected into every service handler */
 export interface ServiceContext {
+  /**
+   * The app's Postgres database (Drizzle). Reading it in an app without a database throws an
+   * error saying how to get one: Builduo adds a database on deploy when the tools use `ctx.db`.
+   */
   db: DrizzleClient;
+  /**
+   * Secrets set for this app in the Builduo dashboard or with `buildee secrets set NAME`.
+   * Declare them in `defineTools([...], { secrets: { NAME: "what it is" } })`.
+   */
+  secrets: Secrets;
   r2: R2Bucket;
   ai: Ai;
   env: CloudflareBindings;
@@ -97,6 +110,14 @@ export interface ServiceContext {
    * can dispatch it back to this user Worker's /__jobs endpoint.
    */
   enqueue: <T>(queueName: string, payload: T) => Promise<void>;
+}
+
+/** Read-only access to the app's secrets. */
+export interface Secrets {
+  /** The value, or undefined when it isn't set. */
+  get(name: string): string | undefined;
+  /** The value; throws a message saying where to set it when it's missing. */
+  require(name: string): string;
 }
 
 // ── Service Definition ──────────────────────────────────────────────

@@ -48,9 +48,9 @@ describe("createServiceContext", () => {
     expect(execCtx.waitUntil).toHaveBeenCalledWith(p);
   });
 
-  it("sets db to null by default", () => {
+  it("throws a helpful error when a tool reads ctx.db without a database", () => {
     const ctx = createServiceContext(makeEnv(), makeExecCtx());
-    expect(ctx.db).toBeNull();
+    expect(() => ctx.db).toThrow(/uses ctx\.db, but the app has no database/);
   });
 
   it("accepts a db override", () => {
@@ -143,7 +143,8 @@ describe("createServiceContext", () => {
     const ctx = createServiceContext(env, makeExecCtx());
 
     // Every field from ServiceContext should be present
-    expect(ctx).toHaveProperty("db");
+    expect(Object.keys(ctx)).toContain("db");
+    expect(ctx).toHaveProperty("secrets");
     expect(ctx).toHaveProperty("r2");
     expect(ctx).toHaveProperty("ai");
     expect(ctx).toHaveProperty("env");
