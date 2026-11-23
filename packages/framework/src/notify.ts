@@ -68,7 +68,9 @@ export function createNotifier(env: Record<string, unknown>, fetchImpl: typeof f
       );
     }
 
-    const body = JSON.stringify({ to, subject, text });
+    // A fresh id per request: Builduo refuses one it has already seen, so a captured request
+    // can't be replayed within the signature window
+    const body = JSON.stringify({ to, subject, text, requestId: crypto.randomUUID() });
     const signature = await signAppRequest(secret, { worker, method: "POST", path: NOTIFY_PATH, body });
     const res = await fetchImpl(`${origin}${NOTIFY_PATH}`, {
       method: "POST",
