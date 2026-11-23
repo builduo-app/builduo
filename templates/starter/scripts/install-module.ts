@@ -192,7 +192,8 @@ function registerModuleInConfig(targetName: string) {
   }
 
   // 2. Add the module to the modules array
-  const modulesArrayPattern = /modules:\s*\[([^\]]*)\]/s;
+  // `const modules: ModuleConfig[] = [...]` (the template), or an inline `modules: [...]`
+  const modulesArrayPattern = /(?:const modules: ModuleConfig\[\] = |modules:\s*)\[([^\]]*)\]/s;
   const modulesMatch = modulesArrayPattern.exec(content);
   if (modulesMatch) {
     const closingBracketPos = modulesMatch.index + modulesMatch[0].lastIndexOf("]");
