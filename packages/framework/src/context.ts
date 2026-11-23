@@ -4,6 +4,7 @@ import { createIntegrationsClient, type IntegrationsEnv } from "./integrations.j
 import { gatewaySecrets } from "./gateway-auth.js";
 import { signJob } from "./gateway-contract.js";
 import { createNotifier } from "./notify.js";
+import { createR2Storage, createWorkersAiClient } from "./building-blocks.js";
 
 /**
  * The message envelope sent to the queue when running in Workers for Platforms mode.
@@ -50,8 +51,9 @@ export function createServiceContext(
   const context: ServiceContext = {
     db: null as unknown as DrizzleClient, // replaced by the getter below
     secrets: createSecrets(env as unknown as Record<string, unknown>),
+    storage: createR2Storage(env.R2_BUCKET),
+    ai: createWorkersAiClient(env.AI),
     r2: env.R2_BUCKET,
-    ai: env.AI,
     env,
     user: overrides?.user as ServiceContext["user"],
     tenant: overrides?.tenant,

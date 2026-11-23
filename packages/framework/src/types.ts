@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
 import type { IntegrationsClient } from "./integrations.js";
+import type { Storage, WorkersAiClient } from "./building-blocks.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
 
@@ -72,8 +73,13 @@ export interface ServiceContext {
    * Declare them in `defineTools([...], { secrets: { NAME: "what it is" } })`.
    */
   secrets: Secrets;
+  /** File storage: `put`, `get`, `list`, `delete` by key. Use this, not the raw bucket. */
+  storage: Storage;
+  /** Model calls: `generate({ prompt })` and `embed(texts)`. (`run` is the raw binding, kept for old code.) */
+  ai: WorkersAiClient;
+  /** @deprecated Raw R2 binding; use `ctx.storage`. */
   r2: R2Bucket;
-  ai: Ai;
+  /** @deprecated Raw bindings; tools use the `ctx` building blocks instead. */
   env: CloudflareBindings;
   /**
    * Who is calling. For MCP tools this is the person using the tool from Claude/ChatGPT, as

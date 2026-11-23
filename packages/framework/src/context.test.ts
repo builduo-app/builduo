@@ -28,10 +28,46 @@ describe("createServiceContext", () => {
     expect(ctx.r2).toBe(env.R2_BUCKET);
   });
 
-  it("populates ai from env.AI", () => {
+  it("ctx.ai wraps env.AI: generate/embed, and run for older code", async () => {
     const env = makeEnv();
+    const run = env.AI.run as unknown as ReturnType<typeof vi.fn>;
     const ctx = createServiceContext(env, makeExecCtx());
-    expect(ctx.ai).toBe(env.AI);
+
+    run.mockResolvedValueOnce({ response: "hi there" });
+    expect(await ctx.ai.generate({ prompt: "hi", system: "be brief" })).toEqual({ text: "hi there" });
+    expect(run).toHaveBeenLastCalledWith("@cf/meta/llama-3.1-8b-instruct", {
+      messages: [
+        { role: "system", content: "be brief" },
+        { role: "user", content: "hi" },
+      ],
+    });
+
+    run.mockResolvedValueOnce({ data: [[1, 2]] });
+    expect(await ctx.ai.embed(["a"])).toEqual([[1, 2]]);
+
+    run.mockResolvedValueOnce("raw");
+    expect(await ctx.ai.run("@cf/x" as never, {} as never)).toBe("raw");
+  });
+
+  it("ctx.storage wraps the bucket with S3-style calls", async () => {
+    const stored = new Map<string, string>();
+    const object = (key: string) => ({ key, size: stored.get(key)!.length, httpMetadata: { contentType: "text/plain" }, customMetadata: {}, uploaded: new Date(0) });
+    const bucket = {
+      put: async (key: string, body: string) => (stored.set(key, body), object(key)),
+      get: async (key: string) =>
+        stored.has(key) ? { ...object(key), body: null, text: async () => stored.get(key), arrayBuffer: async () => new ArrayBuffer(0) } : null,
+      list: async ({ prefix }: { prefix?: string }) => ({
+        objects: [...stored.keys()].filter((k) => k.startsWith(prefix ?? "")).map(object),
+        truncated: false,
+      }),
+      delete: async (key: string) => void stored.delete(key),
+    };
+    const ctx = createServiceContext(makeEnv({ R2_BUCKET: bucket }), makeExecCtx());
+    await ctx.storage.put("notes/a.txt", "hello", { contentType: "text/plain" });
+    expect(await (await ctx.storage.get("notes/a.txt"))!.text()).toBe("hello");
+    expect((await ctx.storage.list({ prefix: "notes/" })).objects.map((o) => o.key)).toEqual(["notes/a.txt"]);
+    await ctx.storage.delete("notes/a.txt");
+    expect(await ctx.storage.get("notes/a.txt")).toBeNull();
   });
 
   it("populates env with the full bindings object", () => {
