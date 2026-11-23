@@ -33,7 +33,8 @@ async function setup(state) {
   const fake = await startFakeBuilduo(state);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-home-"));
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-proj-"));
-  const env = { BUILDEE_CONFIG_DIR: home, BUILDUO_URL: fake.url };
+  // Not "headless", so login picks the browser flow unless --device is given
+  const env = { BUILDEE_CONFIG_DIR: home, BUILDUO_URL: fake.url, SSH_CONNECTION: "", SSH_TTY: "", DISPLAY: ":0" };
   return { fake, home, cwd, env };
 }
 
@@ -71,6 +72,41 @@ test("login: browser OAuth with PKCE and the control-plane resource; credentials
   assert.equal(fs.statSync(credFile).mode & 0o777, 0o600);
   const who = await run(["whoami"], { cwd: ctx.cwd, env: ctx.env });
   assert.match(who.stdout, /dev@example\.com/);
+  await ctx.fake.close();
+});
+
+test("login --device: prints a code for any browser and polls until approved", async () => {
+  const ctx = await setup();
+  const res = await run(["login", "--device", "--poll-ms", "20"], { cwd: ctx.cwd, env: ctx.env });
+  assert.equal(res.code, 0, res.stderr);
+  assert.match(res.stdout, /open http:\/\/127\.0\.0\.1:\d+\/oauth\/device in any browser and enter the code:\s+BCDF-GHJK/);
+  assert.match(res.stdout, /Logged in to .* as dev@example\.com/);
+  const polls = ctx.fake.received.filter((r) => r.path === "/oauth/token");
+  assert.ok(polls.length >= 2, "kept polling while pending");
+  assert.equal(polls[0].body.resource, `${ctx.fake.url}/mcp`);
+  await ctx.fake.close();
+});
+
+test("login --device: a client registered before device sign-in is replaced; a denial is reported", async () => {
+  const ctx = await setup();
+  fs.mkdirSync(ctx.home, { recursive: true });
+  fs.writeFileSync(
+    path.join(ctx.home, "credentials.json"),
+    JSON.stringify({ accounts: { [ctx.fake.url]: { clientId: "old-client" } }, current: ctx.fake.url }),
+  );
+  ctx.fake.device.deny = true;
+  const res = await run(["login", "--device", "--poll-ms", "20"], { cwd: ctx.cwd, env: ctx.env });
+  assert.equal(res.code, 1);
+  assert.match(res.stderr, /denied in the browser/);
+  assert.equal(ctx.fake.registrations(), 1);
+  await ctx.fake.close();
+});
+
+test("login picks the device flow over SSH", async () => {
+  const ctx = await setup();
+  const res = await run(["login", "--poll-ms", "20"], { cwd: ctx.cwd, env: { ...ctx.env, SSH_CONNECTION: "10.0.0.1 22 10.0.0.2 22" } });
+  assert.equal(res.code, 0, res.stderr);
+  assert.match(res.stdout, /enter the code/);
   await ctx.fake.close();
 });
 

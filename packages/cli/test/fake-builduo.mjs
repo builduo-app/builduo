@@ -5,8 +5,12 @@
 import crypto from "node:crypto";
 import http from "node:http";
 
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+
 export async function startFakeBuilduo(state = {}) {
   const received = [];
+  const device = { polls: 0, deny: false };
+  let registrations = 0;
   const codes = new Map();
   const tokens = new Set(["at-1"]);
   const data = {
@@ -38,10 +42,26 @@ export async function startFakeBuilduo(state = {}) {
         authorization_endpoint: `${origin}/oauth/authorize`,
         token_endpoint: `${origin}/oauth/token`,
         registration_endpoint: `${origin}/oauth/register`,
+        device_authorization_endpoint: `${origin}/oauth/device_authorization`,
         scopes_supported: ["mcp:tools"],
       });
     }
-    if (url.pathname === "/oauth/register") return send(201, { client_id: "cli-client" });
+    if (url.pathname === "/oauth/register") {
+      registrations += 1;
+      return send(201, { client_id: body.grant_types?.includes(DEVICE_GRANT) ? "cli-client" : "old-client" });
+    }
+    if (url.pathname === "/oauth/device_authorization") {
+      if (body.client_id !== "cli-client") return send(400, { error: "unauthorized_client" });
+      device.polls = 0;
+      return send(200, {
+        device_code: "dev-code-1",
+        user_code: "BCDF-GHJK",
+        verification_uri: `${origin}/oauth/device`,
+        verification_uri_complete: `${origin}/oauth/device?user_code=BCDF-GHJK`,
+        expires_in: 600,
+        interval: 1,
+      });
+    }
     if (url.pathname === "/oauth/authorize") {
       const code = crypto.randomUUID();
       codes.set(code, url.searchParams.get("code_challenge"));
@@ -57,6 +77,13 @@ export async function startFakeBuilduo(state = {}) {
         const expected = crypto.createHash("sha256").update(body.code_verifier ?? "").digest("base64url");
         if (!challenge || challenge !== expected) return send(400, { error: "invalid_grant" });
         return send(200, { access_token: "at-1", refresh_token: "rt-1", expires_in: 3600, token_type: "Bearer" });
+      }
+      if (body.grant_type === DEVICE_GRANT) {
+        if (body.device_code !== "dev-code-1") return send(400, { error: "invalid_grant" });
+        device.polls += 1;
+        if (device.polls < 2) return send(400, { error: "authorization_pending" });
+        if (device.deny) return send(400, { error: "access_denied" });
+        return send(200, { access_token: "at-1", refresh_token: "rt-1", expires_in: 3600 });
       }
       if (body.grant_type === "refresh_token" && body.refresh_token === "rt-1") {
         tokens.add("at-2");
@@ -89,6 +116,8 @@ export async function startFakeBuilduo(state = {}) {
     url: `http://127.0.0.1:${server.address().port}`,
     data,
     received,
+    device,
+    registrations: () => registrations,
     close: () => new Promise((r) => server.close(r)),
   };
 }

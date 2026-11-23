@@ -11,6 +11,105 @@ import { CliError } from "./errors.mjs";
 import { client } from "./api.mjs";
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+
+/** No browser can open here: an SSH session, or Linux without a display. */
+export function headless(env = process.env) {
+  return Boolean(env.SSH_CONNECTION || env.SSH_TTY || (process.platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY));
+}
+
+async function registerClient(meta) {
+  const reg = await fetch(meta.registration_endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      client_name: "buildee CLI",
+      redirect_uris: ["http://127.0.0.1/callback"],
+      grant_types: ["authorization_code", "refresh_token", DEVICE_GRANT],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    }),
+  });
+  const body = await json(reg, "Client registration");
+  if (!reg.ok || !body.client_id) throw new CliError(`Builduo refused to register the CLI: ${body.error_description ?? reg.status}`);
+  return body.client_id;
+}
+
+async function finishLogin(url, meta, clientId, resource, tokens, log) {
+  saveCredentials(url, {
+    clientId,
+    tokenEndpoint: meta.token_endpoint,
+    resource,
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token ?? null,
+    expiresAt: tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : null,
+  });
+  const me = await client(url).get("/me");
+  saveCredentials(url, { ...readCredentials(url), email: me.email, name: me.name ?? null });
+  log(`Logged in to ${url} as ${me.email}${me.organization?.name ? ` (${me.organization.name})` : ""}.`);
+  return me;
+}
+
+async function metadata(url) {
+  const metaRes = await fetch(`${url}/.well-known/oauth-authorization-server`).catch((err) => {
+    throw new CliError(`Can't reach Builduo at ${url}: ${err.cause?.code ?? err.message}`);
+  });
+  if (!metaRes.ok) throw new CliError(`${url} doesn't look like Builduo (no OAuth metadata).`);
+  return json(metaRes, "Builduo");
+}
+
+/**
+ * Device code flow (RFC 8628): print a link and a code to enter in any browser, then poll until
+ * the person approves. For SSH sessions and machines without a browser.
+ */
+export async function loginWithDeviceCode(url, flags = {}, log = console.log) {
+  const meta = await metadata(url);
+  if (!meta.device_authorization_endpoint) throw new CliError(`${url} doesn't support device sign-in yet; run \`buildee login\` on a machine with a browser.`);
+  const resource = `${url}/mcp`;
+  let clientId = readCredentials(url)?.clientId ?? (await registerClient(meta));
+
+  const ask = () =>
+    fetch(meta.device_authorization_endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams({ client_id: clientId, resource, scope: "mcp:tools" }),
+    });
+  let res = await ask();
+  let started = await json(res, "Device authorization");
+  if (!res.ok && started.error === "unauthorized_client") {
+    // A client registered before device sign-in existed: register a new one
+    clientId = await registerClient(meta);
+    res = await ask();
+    started = await json(res, "Device authorization");
+  }
+  if (!res.ok) throw new CliError(`Builduo refused device sign-in: ${started.error_description ?? started.error ?? res.status}`);
+
+  log(`To sign in, open ${started.verification_uri} in any browser and enter the code:\n\n    ${started.user_code}\n`);
+  log(`(or open ${started.verification_uri_complete})\nWaiting for you to approve…`);
+
+  let interval = Number(started.interval ?? 5) * 1000;
+  const deadline = Date.now() + Number(started.expires_in ?? 600) * 1000;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  while (Date.now() < deadline) {
+    await sleep(Number(flags["poll-ms"] ?? interval));
+    const tokenRes = await fetch(meta.token_endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams({ grant_type: DEVICE_GRANT, device_code: started.device_code, client_id: clientId, resource }),
+    });
+    const body = await json(tokenRes, "The token endpoint");
+    if (tokenRes.ok && body.access_token) return finishLogin(url, meta, clientId, resource, body, log);
+    if (body.error === "authorization_pending") continue;
+    if (body.error === "slow_down") {
+      interval += 5000;
+      continue;
+    }
+    if (body.error === "access_denied") throw new CliError("The sign-in was denied in the browser.");
+    if (body.error === "expired_token") break;
+    throw new CliError(`Sign-in failed: ${body.error_description ?? body.error ?? tokenRes.status}`);
+  }
+  throw new CliError("The code expired before it was approved. Run `buildee login --device` again.");
+}
 
 async function json(res, what) {
   const text = await res.text();
@@ -82,11 +181,8 @@ function startLoopback(state, timeoutMs) {
 }
 
 export async function login(url, flags = {}, log = console.log) {
-  const metaRes = await fetch(`${url}/.well-known/oauth-authorization-server`).catch((err) => {
-    throw new CliError(`Can't reach Builduo at ${url}: ${err.cause?.code ?? err.message}`);
-  });
-  if (!metaRes.ok) throw new CliError(`${url} doesn't look like Builduo (no OAuth metadata).`);
-  const meta = await json(metaRes, "Builduo");
+  if (flags.device || (headless() && !flags.browser)) return loginWithDeviceCode(url, flags, log);
+  const meta = await metadata(url);
   const resource = `${url}/mcp`;
 
   // The loopback server first: its port goes into the redirect URI
@@ -96,23 +192,7 @@ export async function login(url, flags = {}, log = console.log) {
 
   try {
     // One registered client per Builduo; loopback redirects match on any port
-    let clientId = readCredentials(url)?.clientId;
-    if (!clientId) {
-      const reg = await fetch(meta.registration_endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          client_name: "buildee CLI",
-          redirect_uris: ["http://127.0.0.1/callback"],
-          grant_types: ["authorization_code", "refresh_token"],
-          response_types: ["code"],
-          token_endpoint_auth_method: "none",
-        }),
-      });
-      const body = await json(reg, "Client registration");
-      if (!reg.ok || !body.client_id) throw new CliError(`Builduo refused to register the CLI: ${body.error_description ?? reg.status}`);
-      clientId = body.client_id;
-    }
+    const clientId = readCredentials(url)?.clientId ?? (await registerClient(meta));
 
     const verifier = b64url(crypto.randomBytes(32));
     const challenge = b64url(crypto.createHash("sha256").update(verifier).digest());
@@ -132,6 +212,7 @@ export async function login(url, flags = {}, log = console.log) {
 
     log(`Opening your browser to sign in to ${url}.`);
     log(`If it doesn't open, visit:\n\n  ${authorize}\n`);
+    log("(No browser on this machine? Run `buildee login --device`.)");
     if (!flags["no-browser"]) openBrowser(authorize.toString());
 
     const code = await callback.code;
@@ -149,19 +230,7 @@ export async function login(url, flags = {}, log = console.log) {
     });
     const tokens = await json(tokenRes, "The token endpoint");
     if (!tokenRes.ok || !tokens.access_token) throw new CliError(`Sign-in failed: ${tokens.error_description ?? tokens.error ?? tokenRes.status}`);
-
-    saveCredentials(url, {
-      clientId,
-      tokenEndpoint: meta.token_endpoint,
-      resource,
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token ?? null,
-      expiresAt: tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : null,
-    });
-    const me = await client(url).get("/me");
-    saveCredentials(url, { ...readCredentials(url), email: me.email, name: me.name ?? null });
-    log(`Logged in to ${url} as ${me.email}${me.organization?.name ? ` (${me.organization.name})` : ""}.`);
-    return me;
+    return await finishLogin(url, meta, clientId, resource, tokens, log);
   } finally {
     callback.close();
   }

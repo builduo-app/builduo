@@ -17,6 +17,7 @@ Usage: buildee <command> [options]
   dev                 Run the app locally behind a stand-in gateway with a test user
                       --port 8787  --user-email you@example.com  --mcp-path /mcp
   login               Sign in to Builduo in your browser  (--no-browser to only print the link)
+                      --device: sign in with a code from any browser (default over SSH)
   logout              Forget the saved login
   whoami              Show who you're logged in as
   link [projectId]    Connect this folder to a Builduo project and download its code  (--force)
@@ -41,7 +42,7 @@ function parse(argv) {
     else if (a === "-v") flags.version = true;
     else if (a.startsWith("--")) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
-      const booleans = ["help", "version", "force", "follow", "json", "no-browser"];
+      const booleans = ["help", "version", "force", "follow", "json", "no-browser", "device", "browser"];
       if (inline !== undefined) flags[k] = inline;
       else if (booleans.includes(k)) flags[k] = true;
       else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
