@@ -3,7 +3,8 @@ import type { DrizzleClient } from "./database.js";
 import { createIntegrationsClient, type IntegrationsEnv } from "./integrations.js";
 import { gatewaySecrets } from "./gateway-auth.js";
 import { signJob } from "./gateway-contract.js";
-import { createNotifier } from "./notify.js";
+import { createNotifier, NotifyError, type Notify } from "./notify.js";
+import { isBuilduoConnected, platformOf } from "./platform.js";
 import { createPgVectors, createR2Storage, createWorkersAiClient } from "./building-blocks.js";
 
 /**
@@ -43,16 +44,21 @@ export function createServiceContext(
     user?: unknown;
     request?: Request;
     tenant?: { id: string };
+    /** Whether the app talks to Builduo (platform.ts); defaults to the BUILDUO_CONNECTED env var. */
+    builduoConnected?: boolean;
   },
 ): ServiceContext {
-  // The project's connected accounts (D29), from worker secrets; independent of the caller
-  const oomol = createIntegrationsClient(env as unknown as IntegrationsEnv);
+  const connected = overrides?.builduoConnected ?? isBuilduoConnected(env);
+  const platform = platformOf(env);
+  // The project's connected accounts (D29), from worker secrets; independent of the caller.
+  // Only when connected to Builduo: a self-hosted app never calls OpenConnector on its own.
+  const oomol = connected ? createIntegrationsClient(env as unknown as IntegrationsEnv) : undefined;
 
   const context: ServiceContext = {
     db: null as unknown as DrizzleClient, // replaced by the getter below
     secrets: createSecrets(env as unknown as Record<string, unknown>),
-    storage: createR2Storage(env.R2_BUCKET),
-    ai: createWorkersAiClient(env.AI),
+    storage: platform.storage ?? createR2Storage(env.R2_BUCKET),
+    ai: platform.ai ?? createWorkersAiClient(env.AI),
     vectors: null as unknown as ServiceContext["vectors"], // set below, once ctx.db exists
     r2: env.R2_BUCKET,
     env,
@@ -60,9 +66,12 @@ export function createServiceContext(
     tenant: overrides?.tenant,
     request: overrides?.request,
     oomol,
-    notify: createNotifier(env as unknown as Record<string, unknown>),
+    notify: connected
+      ? createNotifier(env as unknown as Record<string, unknown>)
+      : (platform.notify ?? notConnectedNotify),
     waitUntil: ctx.waitUntil.bind(ctx),
     enqueue: async <T>(queueName: string, payload: T): Promise<void> => {
+      if (platform.enqueue) return platform.enqueue(queueName, payload);
       const queue = (env as unknown as Record<string, unknown>)[queueName] as
         | Queue
         | undefined;
@@ -96,15 +105,26 @@ export function createServiceContext(
     },
   };
 
-  const db = (overrides?.db ?? null) as DrizzleClient | null;
+  const db = (overrides?.db ?? platform.db?.() ?? null) as DrizzleClient | null;
   const getDb = (): DrizzleClient => {
     if (!db) throw new MissingDatabaseError();
     return db;
   };
   Object.defineProperty(context, "db", { enumerable: true, get: getDb });
-  context.vectors = createPgVectors(getDb, overrides?.tenant?.id ?? "default");
+  const namespace = overrides?.tenant?.id ?? "default";
+  context.vectors = platform.vectors ? platform.vectors(getDb, namespace) : createPgVectors(getDb, namespace);
   return context;
 }
+
+/** ctx.notify in an app that isn't connected to Builduo: says so without calling anyone. */
+const notConnectedNotify: Notify = async () => {
+  throw new NotifyError(
+    "ctx.notify sends email through Builduo, and this app isn't connected to Builduo (BUILDUO_CONNECTED isn't set). " +
+      "Self-hosted, send email from your tool with your own mail provider instead.",
+    501,
+    "NOT_CONNECTED",
+  );
+};
 
 /** Thrown when a tool reads `ctx.db` in an app without a database. */
 export class MissingDatabaseError extends Error {
@@ -123,7 +143,7 @@ export class MissingDatabaseError extends Error {
  * Platform settings Builduo manages. They aren't secrets a tool should read: the framework uses
  * them for ctx.db, ctx.notify, ctx.oomol and the gateway check.
  */
-const RESERVED_ENV = /^(BUILDUO_|JWKS_|API_TOKEN_|OPEN_CONNECTOR_)|^(DATABASE_URL|WORKER_NAME)$/;
+const RESERVED_ENV = /^(BUILDUO_|JWKS_|API_TOKEN_|OPEN_CONNECTOR_)|^(DATABASE_URL|WORKER_NAME|BUILDEE_PLATFORM)$/;
 
 export function createSecrets(env: Record<string, unknown>): Secrets {
   const get = (name: string): string | undefined => {

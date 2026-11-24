@@ -93,6 +93,8 @@ export async function dev(dir, flags = {}, log = console.log) {
     BUILDUO_GATEWAY_SECRET: secret,
     WORKER_NAME: name,
     BUILDUO_URL: `http://127.0.0.1:${port}`,
+    // Local stand-in for Builduo: ctx.notify reaches this process (printed, not sent)
+    BUILDUO_CONNECTED: "true",
   });
   const { cmd, args } = wranglerCommand(dir);
   const child = spawn(

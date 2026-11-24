@@ -1,7 +1,7 @@
 {
   "name": "@buildee/framework",
   "version": "0.1.0",
-  "description": "Buildee: write MCP tools as tool() definitions and run them on Cloudflare Workers behind the Builduo gateway",
+  "description": "Buildee: write MCP tools as tool() definitions and run them on Cloudflare Workers or Node, behind an OAuth gateway",
   "license": "Apache-2.0",
   "keywords": [
     "mcp",

@@ -7,6 +7,9 @@
  * builds `ctx.oomol` from them for every call — MCP, API, cron and queue — so handler code never
  * constructs a client or chooses an account.
  *
+ * Only when the app is connected to Builduo (BUILDUO_CONNECTED, see platform.ts); a self-hosted
+ * app never calls OpenConnector on its own.
+ *
  * Required env (all three, else ctx.oomol is undefined):
  *   - OPEN_CONNECTOR_URL — base URL of the OpenConnector instance
  *   - OPEN_CONNECTOR_TOKEN — the project's runtime token
