@@ -26,7 +26,7 @@ tar xzf "$PACKS"/create-buildee-app-*.tgz -C "$WORK/creator"
 (cd "$WORK" && node creator/package/bin/create-buildee-app.mjs my-tools --no-install >/dev/null)
 APP="$WORK/my-tools"
 
-echo "==> Installing from the tarballs (framework, cli) and the registry"
+echo "==> Installing from the tarballs (framework, cli, node) and the registry"
 node -e '
 const fs = require("fs"); const path = require("path");
 const [app, packs] = process.argv.slice(1);
@@ -35,6 +35,7 @@ const tgz = (prefix) => "file:" + path.join(packs, fs.readdirSync(packs).find((f
 if (!/^\^0\./.test(pkg.dependencies["@buildee/framework"])) throw new Error("template should use a semver range");
 pkg.dependencies["@buildee/framework"] = tgz("buildee-framework-");
 pkg.devDependencies["@buildee/cli"] = tgz("buildee-cli-");
+pkg.devDependencies["@buildee/node"] = tgz("buildee-node-");
 // The CLI depends on @buildee/gateway-auth, also not on the registry yet
 pkg.overrides = { "@buildee/gateway-auth": tgz("buildee-gateway-auth-") };
 fs.writeFileSync(path.join(app, "package.json"), JSON.stringify(pkg, null, 2));
@@ -49,6 +50,9 @@ done
 echo "==> Type-checking"
 (cd "$APP" && npx tsc --noEmit)
 test ! -e "$APP/node_modules/@buildee/framework/src" || { echo "framework shipped its TS source"; exit 1; }
+
+echo "==> The project's own tests"
+(cd "$APP" && npm test)
 
 echo "==> buildee dev → tools/list"
 PORT=$(node -e 'const s=require("net").createServer().listen(0,()=>{console.log(s.address().port);s.close()})')
