@@ -11,6 +11,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { projectIsConnected } from "../src/dev.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const V2 = path.resolve(here, "..", "..", "..");
@@ -43,7 +44,7 @@ export default defineTools([
   );
 
   // The project's own local settings still reach the worker
-  fs.writeFileSync(path.join(dir, ".dev.vars"), 'MY_KEY="from-dev-vars"\n');
+  fs.writeFileSync(path.join(dir, ".dev.vars"), 'MY_KEY="from-dev-vars"\nBUILDUO_CONNECTED="true"\n');
 
   const port = await freePort();
   const child = spawn(process.execPath, [BIN, "dev", "--port", String(port), "--user-email", "ana@example.com"], {
@@ -94,5 +95,20 @@ export default defineTools([
     child.kill("SIGTERM");
     await new Promise((r) => child.once("exit", r));
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("dev follows the project's Builduo-connected setting, off by default", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-connected-"));
+  try {
+    assert.equal(projectIsConnected(dir), false);
+    fs.writeFileSync(path.join(dir, ".dev.vars"), 'MY_KEY="x"\n');
+    assert.equal(projectIsConnected(dir), false);
+    fs.writeFileSync(path.join(dir, ".dev.vars"), 'BUILDUO_CONNECTED="true"\n');
+    assert.equal(projectIsConnected(dir), true);
+    fs.writeFileSync(path.join(dir, ".dev.vars"), "BUILDUO_CONNECTED=true\nBUILDUO_CONNECTED=false\n");
+    assert.equal(projectIsConnected(dir), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

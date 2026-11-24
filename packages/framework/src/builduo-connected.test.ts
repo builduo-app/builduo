@@ -121,6 +121,31 @@ describe("Builduo-connected switch off (the default)", () => {
   });
 });
 
+describe("ctx.notify with the switch off", () => {
+  it("uses the runtime's own notifier when it supplies one, and still calls nothing at Builduo", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
+    const sent: unknown[] = [];
+    const platform = {
+      notify: async (user: unknown, message: unknown) => {
+        sent.push({ user, message });
+        return { id: "local-1", status: "sent" as const };
+      },
+    };
+    const res = await callTool(buildApp(), { ...BUILDUO_ENV, BUILDEE_PLATFORM: platform });
+    expect(await res.text()).toContain("pong");
+    expect(seen.notify).toBe("sent");
+    expect(sent).toEqual([{ user: expect.objectContaining({ id: "ps_user" }), message: "hello" }]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("fails with a clear NOT_CONNECTED error without one", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
+    const res = await callTool(buildApp(), BUILDUO_ENV);
+    expect(await res.text()).toContain("pong");
+    expect(seen.notify).toBe("NOT_CONNECTED");
+  });
+});
+
 describe("Builduo-connected switch on", () => {
   it("serves the admin channel, builds ctx.oomol and notifies through Builduo", async () => {
     const urls: string[] = [];
