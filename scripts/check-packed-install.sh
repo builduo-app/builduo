@@ -34,6 +34,8 @@ const tgz = (prefix) => "file:" + path.join(packs, fs.readdirSync(packs).find((f
 if (!/^\^0\./.test(pkg.dependencies["@buildee/framework"])) throw new Error("template should use a semver range");
 pkg.dependencies["@buildee/framework"] = tgz("buildee-framework-");
 pkg.devDependencies["@buildee/cli"] = tgz("buildee-cli-");
+// The CLI depends on @buildee/gateway-auth, also not on the registry yet
+pkg.overrides = { "@buildee/gateway-auth": tgz("buildee-gateway-auth-") };
 fs.writeFileSync(path.join(app, "package.json"), JSON.stringify(pkg, null, 2));
 ' "$APP" "$PACKS"
 (cd "$APP" && npm install --no-audit --no-fund --loglevel=error)
