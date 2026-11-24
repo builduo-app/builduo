@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
 import type { IntegrationsClient } from "./integrations.js";
-import type { Storage, WorkersAiClient } from "./building-blocks.js";
+import type { AiClient, Storage, Vectors } from "./building-blocks.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
 
@@ -76,11 +76,20 @@ export interface ServiceContext {
   secrets: Secrets;
   /** File storage: `put`, `get`, `list`, `delete` by key. Use this, not the raw bucket. */
   storage: Storage;
-  /** Model calls: `generate({ prompt })` and `embed(texts)`. (`run` is the raw binding, kept for old code.) */
-  ai: WorkersAiClient;
-  /** @deprecated Raw R2 binding; use `ctx.storage`. */
+  /** Model calls from any provider: `generate({ prompt })` and `embed(texts)`. */
+  ai: AiClient;
+  /** Vector search (pgvector in the app's database): `upsert`, `query`, `delete`. Needs ctx.db. */
+  vectors: Vectors;
+  /**
+   * @deprecated Raw R2 binding, kept only so apps written against it still build. Use
+   * `ctx.storage`; this goes away in a later 0.x release.
+   */
   r2: R2Bucket;
-  /** @deprecated Raw bindings; tools use the `ctx` building blocks instead. */
+  /**
+   * @deprecated Raw Cloudflare bindings, kept only so apps written against them still build. Use
+   * the building blocks (`ctx.storage`, `ctx.ai`, `ctx.vectors`, `ctx.secrets`); this goes away in a
+   * later 0.x release.
+   */
   env: CloudflareBindings;
   /**
    * Who is calling. For MCP tools this is the person using the tool from Claude/ChatGPT, as

@@ -1,3 +1,6 @@
+import { sql } from "drizzle-orm";
+import type { DrizzleClient } from "./database.js";
+
 /**
  * Neutral building blocks (D34): file storage and model calls as plain interfaces, so tool code
  * never touches Cloudflare bindings and can run elsewhere. These are the Cloudflare-hosted
@@ -94,14 +97,10 @@ export interface AiClient {
 export const DEFAULT_TEXT_MODEL = "@cf/meta/llama-3.1-8b-instruct";
 export const DEFAULT_EMBEDDING_MODEL = "@cf/baai/bge-base-en-v1.5";
 
-/**
- * Workers AI behind the neutral interface. `run` is the raw binding, kept so apps written
- * against it keep working; new code uses `generate` and `embed`.
- */
-export type WorkersAiClient = AiClient & { run: Ai["run"] };
-
-export function createWorkersAiClient(binding: Ai | undefined): WorkersAiClient {
+/** Workers AI behind the neutral interface. */
+export function createWorkersAiClient(binding: Ai | undefined): AiClient {
   const ai = () => binding ?? notAvailable("ctx.ai", "AI");
+  const run = (model: string, input: unknown) => (ai().run as (m: string, i: unknown) => Promise<unknown>)(model, input);
   return {
     async generate(options) {
       const messages: AiMessage[] = [
@@ -110,7 +109,7 @@ export function createWorkersAiClient(binding: Ai | undefined): WorkersAiClient 
         ...(options.prompt ? [{ role: "user" as const, content: options.prompt }] : []),
       ];
       if (!messages.some((m) => m.role === "user")) throw new Error("ctx.ai.generate needs a prompt or messages");
-      const out = (await (ai().run as (m: string, i: unknown) => Promise<unknown>)(options.model ?? DEFAULT_TEXT_MODEL, {
+      const out = (await run(options.model ?? DEFAULT_TEXT_MODEL, {
         messages,
         ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
       })) as { response?: unknown };
@@ -118,11 +117,103 @@ export function createWorkersAiClient(binding: Ai | undefined): WorkersAiClient 
     },
     async embed(texts, options = {}) {
       if (texts.length === 0) return [];
-      const out = (await (ai().run as (m: string, i: unknown) => Promise<unknown>)(options.model ?? DEFAULT_EMBEDDING_MODEL, {
-        text: texts,
-      })) as { data?: number[][] };
+      const out = (await run(options.model ?? DEFAULT_EMBEDDING_MODEL, { text: texts })) as { data?: number[][] };
       return out?.data ?? [];
     },
-    run: ((...args: Parameters<Ai["run"]>) => (ai().run as (...a: unknown[]) => unknown)(...args)) as Ai["run"],
+  };
+}
+
+// ── ctx.vectors ─────────────────────────────────────────────────────
+
+export interface VectorItem {
+  id: string;
+  vector: number[];
+  metadata?: Record<string, unknown>;
+}
+
+export interface VectorMatch {
+  id: string;
+  /** Cosine similarity, 1 = same direction. */
+  score: number;
+  metadata: Record<string, unknown>;
+}
+
+/**
+ * Vector search (D35: pgvector in the app's Postgres). Items live in a namespace, by default
+ * the caller's tenant; pass `namespace` to separate collections or people.
+ */
+export interface Vectors {
+  upsert(items: VectorItem[], options?: { namespace?: string }): Promise<void>;
+  /** The `topK` nearest items (default 5), optionally only those whose metadata contains `filter`. */
+  query(vector: number[], options?: { topK?: number; namespace?: string; filter?: Record<string, unknown> }): Promise<VectorMatch[]>;
+  delete(ids: string[], options?: { namespace?: string }): Promise<void>;
+}
+
+/** The table ctx.vectors keeps in the app's database (created on first use). */
+export const VECTORS_TABLE = "buildee_vectors";
+
+function vectorLiteral(vector: number[]): string {
+  if (!Array.isArray(vector) || vector.length === 0 || !vector.every((v) => Number.isFinite(v))) {
+    throw new Error("ctx.vectors: a vector is a non-empty array of finite numbers");
+  }
+  return `[${vector.join(",")}]`;
+}
+
+/**
+ * pgvector over the app's Drizzle client. `getDb` is ctx.db's getter, so an app without a
+ * database gets the same "how to get one" error (and Builduo provisions one when tools use
+ * ctx.vectors).
+ */
+export function createPgVectors(getDb: () => DrizzleClient, defaultNamespace: string): Vectors {
+  let ready: Promise<unknown> | null = null;
+  const db = async () => {
+    const client = getDb();
+    ready ??= (async () => {
+      await client.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
+      await client.execute(
+        sql.raw(
+          `CREATE TABLE IF NOT EXISTS ${VECTORS_TABLE} (namespace text NOT NULL, id text NOT NULL, embedding vector NOT NULL, metadata jsonb NOT NULL DEFAULT '{}'::jsonb, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (namespace, id))`,
+        ),
+      );
+    })().catch((err) => {
+      ready = null;
+      throw err;
+    });
+    await ready;
+    return client;
+  };
+  const table = sql.raw(VECTORS_TABLE);
+  return {
+    async upsert(items, options = {}) {
+      if (items.length === 0) return;
+      const client = await db();
+      const ns = options.namespace ?? defaultNamespace;
+      for (const item of items) {
+        await client.execute(sql`
+          INSERT INTO ${table} (namespace, id, embedding, metadata, updated_at)
+          VALUES (${ns}, ${item.id}, ${vectorLiteral(item.vector)}::vector, ${JSON.stringify(item.metadata ?? {})}::jsonb, now())
+          ON CONFLICT (namespace, id) DO UPDATE SET embedding = EXCLUDED.embedding, metadata = EXCLUDED.metadata, updated_at = now()`);
+      }
+    },
+    async query(vector, options = {}) {
+      const client = await db();
+      const ns = options.namespace ?? defaultNamespace;
+      const topK = Math.min(Math.max(Math.floor(options.topK ?? 5), 1), 100);
+      const v = vectorLiteral(vector);
+      const filter = options.filter ? sql` AND metadata @> ${JSON.stringify(options.filter)}::jsonb` : sql``;
+      const rows = (await client.execute(sql`
+        SELECT id, metadata, 1 - (embedding <=> ${v}::vector) AS score FROM ${table}
+        WHERE namespace = ${ns}${filter}
+        ORDER BY embedding <=> ${v}::vector LIMIT ${topK}`)) as unknown as { id: string; metadata: Record<string, unknown>; score: number | string }[];
+      return [...rows].map((r) => ({ id: r.id, score: Number(r.score), metadata: r.metadata ?? {} }));
+    },
+    async delete(ids, options = {}) {
+      if (ids.length === 0) return;
+      const client = await db();
+      const ns = options.namespace ?? defaultNamespace;
+      for (const id of ids) {
+        await client.execute(sql`DELETE FROM ${table} WHERE namespace = ${ns} AND id = ${id}`);
+      }
+    },
   };
 }

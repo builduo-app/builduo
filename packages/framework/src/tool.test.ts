@@ -105,7 +105,7 @@ describe("tool() and defineTools()", () => {
     spy.mockRestore();
     expect(result.isError).toBe(true);
     const body = JSON.parse(result.content[0].text);
-    expect(body.message).toMatch(/uses ctx\.db, but the app has no database/);
+    expect(body.message).toMatch(/but the app has no database/);
     expect(body.message).toMatch(/added automatically/);
   });
 

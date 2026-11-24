@@ -12,7 +12,8 @@ You write tools. Builduo handles sign-in, hosting, the database, secrets, email 
 - A tool has a `name` (snake_case verb: `add_invoice`), a `description` the model reads, a Zod
   `input` object and an async `handler(input, ctx)`.
 - Everything a handler needs is on `ctx`: who is calling (`ctx.user`), the data scope
-  (`ctx.tenant`), the database (`ctx.db`), secrets, email, files, models and connected accounts.
+  (`ctx.tenant`), the database (`ctx.db`), secrets, email, files, models, vector search and
+  connected accounts.
 - Never use `process.env`, raw Cloudflare bindings (`env.*`) or your own auth. Use `ctx`.
 - Check your work with `npx tsc --noEmit`; run it locally with `buildee dev`.
 
@@ -88,6 +89,7 @@ secret the tools read in `secrets` (see Secrets).
 | `ctx.notify(user, message)` | Emails a person who uses this app from Builduo's sender. No mail setup needed. |
 | `ctx.storage` | Files: `put(key, body, { contentType })`, `get(key)` → `{ text(), arrayBuffer(), body, size } \| null`, `list({ prefix })`, `delete(key)`. |
 | `ctx.ai` | Models: `generate({ prompt, system?, messages?, model? })` → `{ text }`; `embed(texts)` → `number[][]`. |
+| `ctx.vectors` | Vector search in the app's database: `upsert([{ id, vector, metadata }])`, `query(vector, { topK, filter })` → `[{ id, score, metadata }]`, `delete(ids)`. Scoped to the tenant by default. |
 | `ctx.oomol` | Client for third-party accounts the app's owner connected (Gmail, Notion, Slack…). `undefined` until one is connected. |
 | `ctx.enqueue(queue, payload)` | Hand work to a queue-exposed service (for long jobs; see Modules). |
 | `ctx.waitUntil(promise)` | Keep work running after the response is sent. |
@@ -188,15 +190,24 @@ const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
 
 Calls are `ctx.oomol.<service>.<action>(input)`. Never construct a client or pass an account id.
 
-## Files and models
+## Files, models and vector search
 
 ```ts
 await ctx.storage.put(`receipts/${id}.pdf`, bytes, { contentType: "application/pdf" });
 const file = await ctx.storage.get(`receipts/${id}.pdf`); // null when missing
 
 const { text } = await ctx.ai.generate({ system: "Answer in one sentence.", prompt: input.question });
+
+// Semantic search: embed, store, then find the nearest notes
 const [vector] = await ctx.ai.embed([input.text]);
+await ctx.vectors.upsert([{ id: note.id, vector, metadata: { userId: ctx.user!.id, title: note.title } }]);
+const [queryVector] = await ctx.ai.embed([input.question]);
+const matches = await ctx.vectors.query(queryVector, { topK: 5, filter: { userId: ctx.user!.id } });
 ```
+
+`ctx.vectors` lives in the app's Postgres (pgvector), so using it gets the app a database like
+`ctx.db` does. Items are kept per tenant; put `userId` in the metadata and filter on it for
+personal data.
 
 Key stored files by tenant (and user) the same way as rows: `${ctx.tenant!.id}/${ctx.user!.id}/…`.
 

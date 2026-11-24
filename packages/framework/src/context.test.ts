@@ -28,7 +28,7 @@ describe("createServiceContext", () => {
     expect(ctx.r2).toBe(env.R2_BUCKET);
   });
 
-  it("ctx.ai wraps env.AI: generate/embed, and run for older code", async () => {
+  it("ctx.ai wraps env.AI behind generate/embed only (no raw binding)", async () => {
     const env = makeEnv();
     const run = env.AI.run as unknown as ReturnType<typeof vi.fn>;
     const ctx = createServiceContext(env, makeExecCtx());
@@ -45,8 +45,7 @@ describe("createServiceContext", () => {
     run.mockResolvedValueOnce({ data: [[1, 2]] });
     expect(await ctx.ai.embed(["a"])).toEqual([[1, 2]]);
 
-    run.mockResolvedValueOnce("raw");
-    expect(await ctx.ai.run("@cf/x" as never, {} as never)).toBe("raw");
+    expect(Object.keys(ctx.ai).sort()).toEqual(["embed", "generate"]);
   });
 
   it("ctx.storage wraps the bucket with S3-style calls", async () => {
@@ -86,7 +85,7 @@ describe("createServiceContext", () => {
 
   it("throws a helpful error when a tool reads ctx.db without a database", () => {
     const ctx = createServiceContext(makeEnv(), makeExecCtx());
-    expect(() => ctx.db).toThrow(/uses ctx\.db, but the app has no database/);
+    expect(() => ctx.db).toThrow(/but the app has no database/);
   });
 
   it("accepts a db override", () => {
