@@ -33,7 +33,7 @@ export async function refreshIfNeeded(url, creds) {
 }
 
 export function client(url) {
-  async function request(method, path, body) {
+  async function request(method, path, body, isForm = false) {
     const creds = await refreshIfNeeded(url, readCredentials(url));
     let res;
     try {
@@ -43,9 +43,9 @@ export function client(url) {
           Authorization: `Bearer ${creds.accessToken}`,
           Accept: "application/json",
           "User-Agent": USER_AGENT,
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(body !== undefined && !isForm ? { "Content-Type": "application/json" } : {}),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: isForm ? body : body !== undefined ? JSON.stringify(body) : undefined,
       });
     } catch (err) {
       throw new CliError(`Can't reach Builduo at ${url}: ${err.cause?.code ?? err.message}`);
@@ -65,5 +65,7 @@ export function client(url) {
     get: (path) => request("GET", path),
     put: (path, body) => request("PUT", path, body),
     post: (path, body, method = "POST") => request(method, path, body),
+    /** multipart/form-data (FormData) */
+    upload: (path, form) => request("POST", path, form, true),
   };
 }

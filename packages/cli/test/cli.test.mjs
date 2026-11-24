@@ -242,9 +242,3 @@ test("an expired access token is refreshed", async () => {
   assert.equal(JSON.parse(fs.readFileSync(credFile, "utf8")).accounts[ctx.fake.url].accessToken, "at-2");
   await ctx.fake.close();
 });
-
-test("deploy says it isn't available yet", async () => {
-  const res = await run(["deploy"], { cwd: os.tmpdir() });
-  assert.equal(res.code, 2);
-  assert.match(res.stderr, /isn't available yet/);
-});

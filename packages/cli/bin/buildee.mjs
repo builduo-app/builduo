@@ -10,6 +10,7 @@ import { linkProject, pull } from "../src/project.mjs";
 import { listSecrets, setSecret } from "../src/secrets.mjs";
 import { logs } from "../src/logs.mjs";
 import { settings } from "../src/settings.mjs";
+import { deploy } from "../src/deploy.mjs";
 
 const HELP = `buildee: build MCP tools with Buildee and host them on Builduo
 
@@ -23,7 +24,8 @@ Usage: buildee <command> [options]
   whoami              Show who you're logged in as
   link [projectId]    Connect this folder to a Builduo project and download its code  (--force)
   pull                Download the project's latest code (never merges: conflicts saved as .remote)
-  deploy              Deploy this folder to Builduo  (not available yet)
+  deploy              Deploy this folder to Builduo; the first deploy picks the app's permanent URL
+                      --slug my-tool-k3f9  --name "My tool"  --message "..."  --yes  --byo --mcp-path /mcp
   secrets set NAME    Set a secret (asked for, or read from stdin; never printed)
   secrets list        Secret names and whether each is set
   settings            Show the project's kind and MCP path; for bring-your-own servers change them
@@ -45,7 +47,7 @@ function parse(argv) {
     else if (a === "-v") flags.version = true;
     else if (a.startsWith("--")) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
-      const booleans = ["help", "version", "force", "follow", "json", "no-browser", "device", "browser"];
+      const booleans = ["help", "version", "force", "follow", "json", "no-browser", "device", "browser", "yes", "byo"];
       if (inline !== undefined) flags[k] = inline;
       else if (booleans.includes(k)) flags[k] = true;
       else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
@@ -84,13 +86,8 @@ async function main() {
       await pull(cwd, flags);
       return 0;
     case "deploy":
-      // Waits on Builduo's deploy-from-bundle (Track S, S3): the server builds and checks the
-      // uploaded bundle with the same checks the hosted agent uses.
-      throw new CliError(
-        "buildee deploy isn't available yet: Builduo can't deploy code uploaded from your machine until its deploy-from-bundle ships.\n" +
-          "`buildee dev`, `link`, `pull`, `secrets` and `logs` work today.",
-        2,
-      );
+      await deploy(cwd, flags);
+      return 0;
     case "secrets":
       if (sub === "set") {
         await setSecret(cwd, arg, flags);
