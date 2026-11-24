@@ -1,0 +1,61 @@
+# @buildee/gateway
+
+OAuth in front of an MCP server, against any OpenID Connect provider (Auth0, Okta, Keycloak,
+Microsoft Entra ID, Google, Zitadel, …). It is the same gateway logic Builduo runs for the apps
+it hosts, packaged to self-host.
+
+```
+MCP client ──OAuth──▶ your OIDC provider
+     │
+     └──Bearer token──▶ @buildee/gateway ──signed identity headers──▶ your Buildee app
+```
+
+On the app's MCP path (`/mcp`) the gateway:
+
+1. serves the app's OAuth protected-resource metadata (RFC 9728), pointing clients at your provider;
+2. verifies the access token (RS256 or ES256, issuer, audience, expiry, optional scope) against
+   the provider's keys, found through OpenID discovery;
+3. checks optional access lists (emails, email domains, subjects);
+4. removes `Authorization`, cookies and any `X-Builduo-*` header the client sent, and adds the
+   caller's identity in `X-Builduo-User-*` headers signed with a secret shared with the app.
+
+The app (via `@buildee/framework`, or `@buildee/gateway-auth` for other servers) verifies the
+signature and never sees a token. Other paths pass through without client-sent `X-Builduo-*`
+headers; `/__*` paths are never forwarded. The header names keep their original `X-Builduo-`
+prefix: it is the contract both the hosted and the self-hosted gateway sign.
+
+## Deploy on Cloudflare
+
+```bash
+npm install @buildee/gateway
+cp node_modules/@buildee/gateway/wrangler.example.jsonc wrangler.jsonc   # fill in the placeholders
+openssl rand -hex 32                                                    # the shared secret
+wrangler secret put BUILDUO_GATEWAY_SECRET                              # here and on the app
+wrangler deploy
+```
+
+In your provider, register the MCP client (or allow dynamic client registration) and make
+access tokens carry your app's URL (`PUBLIC_URL`, or `OIDC_AUDIENCE`) as their audience.
+
+## Settings
+
+| Variable | |
+|---|---|
+| `OIDC_ISSUER` | required: the issuer, exactly as in the tokens |
+| `BUILDUO_GATEWAY_SECRET` | required secret (32+ characters), shared with the app |
+| `APP` / `UPSTREAM_URL` | the app: a service binding, or a URL (e.g. an `@buildee/node` server) |
+| `PUBLIC_URL` | the app's public URL; defaults to the request origin |
+| `OIDC_AUDIENCE` | the `aud` tokens must carry; defaults to `PUBLIC_URL` |
+| `OIDC_JWKS_URL` | skips OpenID discovery |
+| `OIDC_REQUIRED_SCOPE` | a scope every token must carry |
+| `MCP_PATH` | defaults to `/mcp` |
+| `TENANT` | the data scope the app sees (`ctx.tenant.id`); defaults to `default` |
+| `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS`, `ALLOWED_SUBJECTS` | comma-separated; empty means anyone your provider signs in. Emails count only when the token doesn't say `email_verified: false` |
+| `LOG_TOOL_CALLS` | `true` logs one JSON line per tool call (tool, status, caller, timing; no inputs) |
+
+## Build your own deployment
+
+`createGateway()` is the same logic with hooks: `resolveApp` (several apps, routing),
+`admit` (rate limits, custom access rules) and `onToolCalls` (storing call records).
+
+License: Apache-2.0

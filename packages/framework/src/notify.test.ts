@@ -75,15 +75,6 @@ describe("ctx.notify", () => {
     expect(err.message).toBe("Too many notifications");
   });
 
-  it("posts to a team channel by name, and reports how it was delivered (6.4)", async () => {
-    const fetchImpl = fakeFetch(200, { id: "n-2", status: "sent", via: "slack" });
-    const result = await createNotifier(ENV, fetchImpl as unknown as typeof fetch)({ channel: "ops" }, "Nightly report ready");
-    expect(result).toEqual({ id: "n-2", status: "sent", via: "slack" });
-    const body = JSON.parse(String(fetchImpl.mock.calls[0][1].body));
-    expect(body).toMatchObject({ channel: "ops", text: "Nightly report ready" });
-    expect(body.to).toBeUndefined();
-  });
-
   it("refuses without a recipient or configuration", async () => {
     const fetchImpl = fakeFetch();
     await expect(createNotifier(ENV, fetchImpl as unknown as typeof fetch)(undefined as never, "x")).rejects.toThrow(

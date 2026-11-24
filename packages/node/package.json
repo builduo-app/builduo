@@ -1,0 +1,62 @@
+{
+  "name": "@buildee/node",
+  "version": "0.1.0",
+  "description": "Run a Buildee app on Node: Postgres or a local PGlite database, disk or S3 storage, any model provider",
+  "license": "Apache-2.0",
+  "keywords": ["mcp", "buildee", "node", "self-host", "postgres", "pglite", "s3"],
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "buildee-node": "./bin/buildee-node.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+      "./package.json": "./package.json"
+    }
+  },
+  "files": ["dist", "bin", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": {
+    "test": "vitest --run",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "rm -rf dist && tsc -p tsconfig.build.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "@hono/node-server": "^1.14.0",
+    "aws4fetch": "^1.0.20",
+    "drizzle-orm": "^0.45.2",
+    "postgres": "^3.4.9",
+    "tsx": "^4.23.15"
+  },
+  "peerDependencies": {
+    "@buildee/framework": ">=0.1.0",
+    "@anthropic-ai/sdk": ">=0.60.0"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/sdk": { "optional": true }
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^0.60.0",
+    "@buildee/framework": "workspace:*",
+    "@buildee/gateway": "workspace:*",
+    "@cloudflare/workers-types": "^4.20260424.1",
+    "@types/node": "^25.6.2",
+    "drizzle-kit": "^0.31.1",
+    "typescript": "^5.8.0",
+    "vitest": "^4.1.5",
+    "zod": "^4.3.6"
+  }
+}

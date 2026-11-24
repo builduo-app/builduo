@@ -1,0 +1,21 @@
+// The Buildee gateway in front of one Buildee app. Copy to wrangler.jsonc and fill in the
+// placeholders; nothing here is a real account, domain or key.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "my-tools-gateway",
+  "main": "node_modules/@buildee/gateway/dist/worker.js",
+  "compatibility_date": "2025-08-03",
+  // Where clients reach the app (the gateway serves this hostname)
+  "routes": [{ "pattern": "tools.example.com", "custom_domain": true }],
+  // The app's worker, deployed separately with `wrangler deploy` in the app's directory.
+  // To run the app elsewhere (e.g. @buildee/node), remove this and set UPSTREAM_URL.
+  "services": [{ "binding": "APP", "service": "my-tools" }],
+  "vars": {
+    "OIDC_ISSUER": "https://your-tenant.example-idp.com/",
+    "PUBLIC_URL": "https://tools.example.com",
+    // Optional: "OIDC_AUDIENCE", "OIDC_REQUIRED_SCOPE", "OIDC_JWKS_URL", "MCP_PATH", "TENANT",
+    // "ALLOWED_EMAILS", "ALLOWED_EMAIL_DOMAINS", "ALLOWED_SUBJECTS", "LOG_TOOL_CALLS"
+  },
+  // Set the shared secret with: wrangler secret put BUILDUO_GATEWAY_SECRET
+  // and the same value on the app: (cd ../my-tools && wrangler secret put BUILDUO_GATEWAY_SECRET)
+}

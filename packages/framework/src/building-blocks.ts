@@ -4,7 +4,7 @@ import type { DrizzleClient } from "./database.js";
 /**
  * Neutral building blocks (D34): file storage and model calls as plain interfaces, so tool code
  * never touches Cloudflare bindings and can run elsewhere. These are the Cloudflare-hosted
- * implementations (R2, Workers AI); a Node runtime supplies its own later (plan 4.6).
+ * implementations (R2, Workers AI); `@buildee/node` supplies its own (plan 4.6, platform.ts).
  */
 
 // ── ctx.storage ─────────────────────────────────────────────────────
@@ -201,10 +201,13 @@ export function createPgVectors(getDb: () => DrizzleClient, defaultNamespace: st
       const topK = Math.min(Math.max(Math.floor(options.topK ?? 5), 1), 100);
       const v = vectorLiteral(vector);
       const filter = options.filter ? sql` AND metadata @> ${JSON.stringify(options.filter)}::jsonb` : sql``;
-      const rows = (await client.execute(sql`
+      const result = (await client.execute(sql`
         SELECT id, metadata, 1 - (embedding <=> ${v}::vector) AS score FROM ${table}
         WHERE namespace = ${ns}${filter}
-        ORDER BY embedding <=> ${v}::vector LIMIT ${topK}`)) as unknown as { id: string; metadata: Record<string, unknown>; score: number | string }[];
+        ORDER BY embedding <=> ${v}::vector LIMIT ${topK}`)) as unknown;
+      // postgres-js returns the rows; other Postgres drivers (PGlite, node-postgres) wrap them
+      type Row = { id: string; metadata: Record<string, unknown>; score: number | string };
+      const rows = (Array.isArray(result) ? result : ((result as { rows?: Row[] })?.rows ?? [])) as Row[];
       return [...rows].map((r) => ({ id: r.id, score: Number(r.score), metadata: r.metadata ?? {} }));
     },
     async delete(ids, options = {}) {

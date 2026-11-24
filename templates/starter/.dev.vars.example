@@ -2,7 +2,7 @@
 DATABASE_URL=postgresql://user:password@host:5432/dbname
 
 # Worker Identity (used for queue dispatch routing in Workers for Platforms)
-WORKER_NAME=buildee
+WORKER_NAME=my-buildee-app
 
 # Gateway identity (set by Builduo on deploy; local tools sign test requests with it)
 BUILDUO_GATEWAY_SECRET=at-least-32-characters-of-random-hex

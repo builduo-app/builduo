@@ -8,9 +8,34 @@
  * headers), so Builduo knows which app sent it.
  */
 import { gatewaySecrets } from "./gateway-auth.js";
-import { APP_SIGNATURE_HEADER, APP_WORKER_HEADER, signAppRequest } from "./gateway-contract.js";
+import { hmacSha256Hex } from "./gateway-contract.js";
 
 export const NOTIFY_PATH = "/api/apps/notify";
+
+// ── The request signature ───────────────────────────────────────────
+
+/**
+ * An app calling Builduo proves which app it is the same way jobs do: an HMAC with its own
+ * gateway secret, so apps need no extra credential. `worker` is the app's worker name
+ * (WORKER_NAME); the body is signed as sent. Builduo verifies it with its own copy.
+ */
+export const APP_WORKER_HEADER = "x-builduo-app";
+export const APP_SIGNATURE_HEADER = "x-builduo-app-signature";
+
+export function appRequestSignedString(t: number, worker: string, method: string, path: string, body: string): string {
+  return ["app-v1", String(t), worker, method.toUpperCase(), path, body].join("\n");
+}
+
+/** `t=<unix seconds>,v1=<hex>` for an app's request to Builduo. */
+export async function signAppRequest(
+  secret: string,
+  req: { worker: string; method: string; path: string; body: string; now?: number },
+): Promise<string> {
+  const t = Math.floor((req.now ?? Date.now()) / 1000);
+  const mac = await hmacSha256Hex(secret, appRequestSignedString(t, req.worker, req.method, req.path, req.body));
+  return `t=${t},v1=${mac}`;
+}
+
 
 /** Who to notify: the caller (`ctx.user`) or a pairwise user id. */
 export type NotifyRecipient = string | { id: string };

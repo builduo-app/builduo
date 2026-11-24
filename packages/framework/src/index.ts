@@ -21,9 +21,8 @@ export { ValidationError, ServiceError } from "./types.js";
 export { ModuleRegistry } from "./registry.js";
 export type { ValidationResult } from "./registry.js";
 
-// HTTP routes under /api and their OpenAPI document (D39)
-export { HttpRouter, API_PREFIX, apiError, operationIdFor, openApiDocument } from "./http-router.js";
-export type { DocumentEnv } from "./http-router.js";
+// API Router
+export { ApiRouter } from "./api-router.js";
 
 // MCP Server
 export { McpServerAdapter } from "./mcp-server.js";
@@ -58,18 +57,17 @@ export type {
 } from "./building-blocks.js";
 
 // tool() shorthand (plan 3.1)
-export { tool, route, defineTools } from "./tool.js";
-export type { ToolOptions, ToolUi, DefineToolsOptions, RouteOptions, RouteSpec } from "./tool.js";
+export { tool, defineTools } from "./tool.js";
+export type { ToolOptions, ToolUi, DefineToolsOptions } from "./tool.js";
 
 // Service Context Factory
 export { createServiceContext, createSecrets, MissingDatabaseError } from "./context.js";
 export type { QueueEnvelope } from "./context.js";
 
-// Auth: every caller is signed by the gateway (/mcp, /api, /api/external)
-export { authenticate, userFromContext } from "./auth.js";
-export type { AuthUser, AuthSource } from "./auth.js";
+// Auth: Builduo JWTs on API routes; gateway-signed identity on /mcp
+export { AuthMiddleware } from "./auth.js";
+export type { AuthUser, AuthSource, DualAuthJwksConfig } from "./auth.js";
 export {
-  BUILDUO_PRINCIPAL,
   verifyGatewayRequest,
   signGatewayHeaders,
   gatewaySecrets,
@@ -103,6 +101,14 @@ export type { ZFileOptions } from "./zod-file.js";
 export { createDrizzleClient, aggregateSchemas } from "./database.js";
 export type { DrizzleClient } from "./database.js";
 
+// JWKS Auth (main app → generated app JWT verification)
+export { JwksClient, JwksError } from "./jwks.js";
+export type { JsonWebKeyRSA, JwksResponse, JwtClaims, JwksClientOptions } from "./jwks.js";
+export { JwksAuthMiddleware } from "./jwks-auth.js";
+export type { JwksAuthOptions } from "./jwks-auth.js";
+export { BuilduoTokenVerifier, API_TOKEN_KID_PREFIX, parseTokenIds } from "./token-verifier.js";
+export type { TokenVerifierOptions, VerifyOptions } from "./token-verifier.js";
+
 // UI Schema (declarative UI returned by tool handlers)
 export { parseUiSchema, uiComponentSchema, uiActionSchema } from "./ui-schema.js";
 export type {
@@ -130,30 +136,11 @@ export type {
 
 // Builduo-connected switch and runtime building blocks (plan 4.2, 4.6)
 export { isBuilduoConnected, platformOf, BUILDUO_CONNECTED_ENV, PLATFORM_ENV_KEY } from "./platform.js";
-export type { BuilduoPlatform } from "./platform.js";
+export type { BuildeePlatform } from "./platform.js";
 
 // Integrations (OpenConnector client for external services)
-export {
-  createIntegrationsClient,
-  createConnectionsFromEnv,
-  openConnectorBackend,
-  userConnectionName,
-  ACCOUNT_NOT_LINKED,
-  parseAccountsConfig,
-} from "./integrations.js";
-
-// Connections: a connected service's own API through a broker-neutral interface (D36)
-export { createConnections, ConnectionError } from "./connections.js";
-export type {
-  Connections,
-  ConnectionsBackend,
-  ConnectionRequest,
-  ConnectionResponse,
-  ConnectionMethod,
-  ConnectionErrorCode,
-  ServiceConnection,
-} from "./connections.js";
-export type { IntegrationsEnv, IntegrationsClient, AccountMode, AccountsConfig } from "./integrations.js";
+export { createIntegrationsClient } from "./integrations.js";
+export type { IntegrationsEnv, IntegrationsClient } from "./integrations.js";
 
 // ── Helper Functions ────────────────────────────────────────────────
 

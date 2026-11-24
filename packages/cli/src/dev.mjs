@@ -62,6 +62,19 @@ async function waitForUpstream(port, child, timeoutMs) {
  * wrangler would read itself) followed by the dev gateway values, so ours win. Passed with
  * --env-file so the secret never appears in the process list. Returns the file and a cleanup.
  */
+/** Whether the project turns the Builduo-connected switch on in its .dev.vars (or .env). */
+export function projectIsConnected(dir) {
+  const own = [".dev.vars", ".env"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+  if (!own) return false;
+  const line = fs
+    .readFileSync(own, "utf8")
+    .split("\n")
+    .reverse()
+    .find((l) => /^\s*BUILDUO_CONNECTED\s*=/.test(l));
+  const value = line ? line.slice(line.indexOf("=") + 1).trim().replace(/^["']|["']$/g, "") : "";
+  return /^(1|true|yes|on)$/i.test(value);
+}
+
 function writeDevEnvFile(dir, values) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-dev-"));
   fs.chmodSync(tmp, 0o700);
@@ -92,8 +105,11 @@ export async function dev(dir, flags = {}, log = console.log) {
   const envFile = writeDevEnvFile(dir, {
     BUILDUO_GATEWAY_SECRET: secret,
     WORKER_NAME: name,
+    // Where ctx.notify goes when the project is connected to Builduo: this process (printed)
     BUILDUO_URL: `http://127.0.0.1:${port}`,
   });
+  // The project's own setting (BUILDUO_CONNECTED in .dev.vars) decides; off by default
+  const connected = projectIsConnected(dir);
   const { cmd, args } = wranglerCommand(dir);
   const child = spawn(
     cmd,
@@ -188,7 +204,11 @@ buildee dev: ${name} is running
   Inspector    npx @modelcontextprotocol/inspector   → Transport: Streamable HTTP, URL: ${mcpUrl}
   Claude Code  claude mcp add --transport http ${name}-dev ${mcpUrl}
 
-ctx.notify emails are printed here, not sent. Ctrl+C to stop.
+${
+    connected
+      ? "ctx.notify emails are printed here, not sent."
+      : "Not connected to Builduo (BUILDUO_CONNECTED isn't set in .dev.vars): ctx.notify and ctx.oomol are off."
+  } Ctrl+C to stop.
 `);
 
   await new Promise((resolve) => child.once("exit", resolve));

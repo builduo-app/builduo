@@ -12,6 +12,7 @@ import type { ServiceContext } from "./types.js";
  */
 const SECRET = "c".repeat(64);
 const OC = {
+  BUILDUO_CONNECTED: "true",
   OPEN_CONNECTOR_URL: "https://oc.example",
   OPEN_CONNECTOR_TOKEN: "rt_project_token",
   OPEN_CONNECTOR_CONNECTION: "p11112222333344445555666677778888",

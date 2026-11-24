@@ -15,15 +15,25 @@ import { createServiceContext } from "./context.js";
 import { createDrizzleClient } from "./database.js";
 import { JwksAuthMiddleware } from "./jwks-auth.js";
 import { GatewayAuthError, gatewaySecrets, verifyGatewayRequest } from "./gateway-auth.js";
+import { isBuilduoConnected, platformOf } from "./platform.js";
 
 // ── Types ───────────────────────────────────────────────────────────
 
 /** Feature flags — toggle entire subsystems on/off */
 export interface AppFeatures {
-  /** Mount the /mcp endpoint, reached through the Builduo gateway (signed identity headers) */
+  /** Mount the /mcp endpoint, reached through a gateway that signs identity headers */
   mcp?: boolean;
-  /** Mount /api/external/* routes (Builduo's admin channel, JWKS-authenticated) */
+  /**
+   * Mount /api/external/* routes (Builduo's admin channel, JWKS-authenticated). Only served when
+   * the app is connected to Builduo (see `builduo`).
+   */
   externalApi?: boolean;
+  /**
+   * Connected to Builduo: the admin channel, Builduo JWT trust on API routes, ctx.oomol and
+   * ctx.notify through Builduo. Unset, the BUILDUO_CONNECTED env var decides (Builduo sets it on
+   * the apps it hosts); off by default, so a self-hosted app never calls Builduo.
+   */
+  builduo?: boolean;
   /** Allowlist of MCP tool names exposed on /mcp. If undefined, all MCP-capable services are exposed. */
   mcpTools?: string[];
 }
@@ -102,8 +112,10 @@ export class AppBuilder {
 
     // ── Context Factories ─────────────────────────────────────────
 
+    const connected = (env: unknown) => isBuilduoConnected(env, features);
+
     function contextFromEnv(env: CloudflareBindings, ctx: ExecutionContext): ServiceContext {
-      return createServiceContext(env, ctx);
+      return createServiceContext(env, ctx, { builduoConnected: connected(env) });
     }
 
     async function contextFromHono(c: Context): Promise<ServiceContext> {
@@ -118,6 +130,7 @@ export class AppBuilder {
         user,
         tenant,
         request: c.req.raw,
+        builduoConnected: connected(env),
       });
     }
 
@@ -179,7 +192,8 @@ export class AppBuilder {
         envValidated = true;
       }
 
-      if (!jwksConfigured) {
+      // Builduo JWTs are trusted only when the app is connected to Builduo
+      if (!jwksConfigured && connected(c.env)) {
         const jwksUrl = (c.env as any).JWKS_URL as string | undefined;
         if (jwksUrl) {
           authMiddleware.configureJwks({
@@ -193,7 +207,10 @@ export class AppBuilder {
       }
 
       // A fresh DB client per request, only when the app has a database
-      if ((c.env as any).DATABASE_URL) {
+      const platform = platformOf(c.env);
+      if (platform.db) {
+        (c as any).set("db", platform.db());
+      } else if ((c.env as any).DATABASE_URL) {
         const db = createDrizzleClient(c.env as any);
         (c as any).set("db", db);
       }
@@ -208,6 +225,8 @@ export class AppBuilder {
 
       app.use("/api/external/*", async (c, next) => {
         const env = c.env as CloudflareBindings;
+        // Not connected to Builduo: the admin channel doesn't exist
+        if (!connected(env)) return c.json({ error: "not_found" }, 404);
         const jwksUrl = (env as any).JWKS_URL as string | undefined;
 
         if (!jwksUrl) {
