@@ -25,6 +25,16 @@ export interface ConformanceTarget {
 	token(claims?: Record<string, unknown>, opts?: { foreignKey?: boolean }): Promise<string>;
 	setJwksAvailable(available: boolean): void;
 	jwksFetches(): number;
+	/**
+	 * Configure the scopes each tool needs (D7), as the deployment would: env for the standalone
+	 * worker, the per-app config for Builduo. Called after reset(); reset() clears it.
+	 */
+	setToolScopes(map: Record<string, string[]>): void | Promise<void>;
+	/**
+	 * Take a scope away from the default token's user after the token was issued, and let the
+	 * deployment's config refresh. Deployments that can only revoke at token expiry omit it.
+	 */
+	revokeScope?(scope: string): Promise<void>;
 	/** Deployment-specific tokens that must be refused (e.g. another tenant). */
 	extraBadTokens?: [string, () => Promise<string>][];
 }
@@ -217,5 +227,100 @@ export function gatewayConformance(target: ConformanceTarget, { describe, it, ex
 			target.setJwksAvailable(true);
 			expect((await at(REFETCH_MIN_MS + 1)).status).toBe(200);
 		});
+	});
+
+	describe('gateway contract: per-tool scopes (D7)', () => {
+		const SCOPES = { list_invoices: ['invoices:read'], approve_invoice: ['invoices:write'], audit: ['invoices:read', 'audit'] };
+		const callTool = (name: string, id: unknown = 1) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } });
+		const toolsReply = (id: unknown = 1) => ({
+			jsonrpc: '2.0',
+			id,
+			result: { tools: ['list_invoices', 'approve_invoice', 'audit', 'ping'].map((name) => ({ name, inputSchema: { type: 'object' } })) },
+		});
+		const reader = () => target.token({ scope: `${target.scope} invoices:read` });
+
+		it('advertises the scopes tools declare in the protected-resource metadata', async () => {
+			await target.setToolScopes(SCOPES);
+			const body = (await (await target.call('/.well-known/oauth-protected-resource')).json()) as Record<string, unknown>;
+			expect(body.scopes_supported).toEqual([target.scope, 'audit', 'invoices:read', 'invoices:write']);
+		});
+
+		it('forwards a call the token covers, and calls to tools that declare no scope', async () => {
+			await target.setToolScopes(SCOPES);
+			expect((await target.call('/mcp', mcpPost(await reader(), callTool('list_invoices')))).status).toBe(200);
+			expect((await target.call('/mcp', mcpPost(await reader(), callTool('ping')))).status).toBe(200);
+			expect(target.forwarded()).toHaveLength(2);
+			expect(target.forwarded()[0].headers.get('x-builduo-scopes')).toBe(`${target.scope} invoices:read`);
+		});
+
+		it('refuses a call outside the token scopes with 403 insufficient_scope, before the app sees it', async () => {
+			await target.setToolScopes(SCOPES);
+			for (const tool of ['approve_invoice', 'audit']) {
+				const res = await target.call('/mcp', mcpPost(await reader(), callTool(tool)));
+				expect(res.status, tool).toBe(403);
+				const challenge = res.headers.get('www-authenticate')!;
+				expect(challenge).toContain('error="insufficient_scope"');
+				expect(challenge).toContain(`resource_metadata="${prm}"`);
+				expect(challenge).toMatch(tool === 'audit' ? /scope="[^"]*\baudit\b/ : /scope="[^"]*invoices:write/);
+				expect(((await res.json()) as Record<string, unknown>).error).toBe('insufficient_scope');
+			}
+			expect(target.forwarded()).toHaveLength(0);
+		});
+
+		it('refuses a whole batch when one call in it is out of scope', async () => {
+			await target.setToolScopes(SCOPES);
+			const res = await target.call('/mcp', mcpPost(await reader(), [callTool('list_invoices', 1), callTool('approve_invoice', 2)]));
+			expect(res.status).toBe(403);
+			expect(target.forwarded()).toHaveLength(0);
+		});
+
+		it('hides tools the caller cannot call from tools/list (JSON and SSE answers)', async () => {
+			await target.setToolScopes(SCOPES);
+			target.setAppResponse(() => Response.json(toolsReply()));
+			const res = await target.call('/mcp', mcpPost(await reader(), list));
+			const names = ((await res.json()) as any).result.tools.map((t: { name: string }) => t.name);
+			expect(names).toEqual(['list_invoices', 'ping']);
+
+			target.setAppResponse(
+				() => new Response(`event: message\ndata: ${JSON.stringify(toolsReply())}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }),
+			);
+			const sse = await (await target.call('/mcp', mcpPost(await reader(), list))).text();
+			const data = JSON.parse(sse.split('\n').find((l) => l.startsWith('data:'))!.slice(5));
+			expect(data.result.tools.map((t: { name: string }) => t.name)).toEqual(['list_invoices', 'ping']);
+		});
+
+		it('shows every tool to a caller holding every scope', async () => {
+			await target.setToolScopes(SCOPES);
+			target.setAppResponse(() => Response.json(toolsReply()));
+			const all = await target.token({ scope: `${target.scope} invoices:read invoices:write audit` });
+			const names = ((await (await target.call('/mcp', mcpPost(all, list))).json()) as any).result.tools.map((t: { name: string }) => t.name);
+			expect(names).toEqual(['list_invoices', 'approve_invoice', 'audit', 'ping']);
+			expect((await target.call('/mcp', mcpPost(all, callTool('approve_invoice')))).status).toBe(200);
+		});
+
+		it('leaves tools/list untouched when no tool declares a scope', async () => {
+			await target.setToolScopes({});
+			target.setAppResponse(() => Response.json(toolsReply()));
+			const names = ((await (await target.call('/mcp', mcpPost(await target.token(), list))).json()) as any).result.tools.map(
+				(t: { name: string }) => t.name,
+			);
+			expect(names).toHaveLength(4);
+			expect((await target.call('/mcp', mcpPost(await target.token(), callTool('approve_invoice')))).status).toBe(200);
+		});
+
+		if (target.revokeScope) {
+			it('stops honouring a revoked scope once the config refreshes, although the token still carries it', async () => {
+				await target.setToolScopes(SCOPES);
+				const token = await reader();
+				expect((await target.call('/mcp', mcpPost(token, callTool('list_invoices')))).status).toBe(200);
+				await target.revokeScope!('invoices:read');
+				expect((await target.call('/mcp', mcpPost(token, callTool('list_invoices')))).status).toBe(403);
+				target.setAppResponse(() => Response.json(toolsReply()));
+				const names = ((await (await target.call('/mcp', mcpPost(token, list))).json()) as any).result.tools.map((t: { name: string }) => t.name);
+				expect(names).toEqual(['ping']);
+				// The app is told the caller's scopes as they are now
+				expect(target.forwarded().at(-1)!.headers.get('x-builduo-scopes')).toBe(target.scope);
+			});
+		}
 	});
 }

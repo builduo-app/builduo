@@ -17,6 +17,9 @@
  *   ALLOWED_EMAILS          optional. Comma-separated; with the two below, who may call. Empty: anyone
  *   ALLOWED_EMAIL_DOMAINS   optional.  the provider signs in. Emails count only when the token
  *   ALLOWED_SUBJECTS        optional.  doesn't say `email_verified: false`.
+ *   TOOL_SCOPES             optional. JSON: the scopes each tool needs, e.g. {"approve_invoice":["invoices:write"]}
+ *                           (what `tool({ scopes })` declares). Calls outside the token's scopes get 403
+ *                           insufficient_scope; tools/list hides them. Tools not listed need no scope.
  *   LOG_TOOL_CALLS          optional. `true` logs one JSON line per tool call (no inputs or outputs).
  *   BUILDUO_GATEWAY_SECRET  secret, required. Shared with the app, which verifies the signature.
  *                           (The header contract keeps its original X-Builduo-* names.)
@@ -26,6 +29,7 @@
 import { createGateway, json, type GatewayApp } from './core.js';
 import { JwksUnavailableError, type AccessClaims } from './jwks.js';
 import { toolCallOutcomes } from './logging.js';
+import type { ToolScopeMap } from './scopes.js';
 
 export interface GatewayEnv {
 	OIDC_ISSUER?: string;
@@ -38,6 +42,7 @@ export interface GatewayEnv {
 	ALLOWED_EMAILS?: string;
 	ALLOWED_EMAIL_DOMAINS?: string;
 	ALLOWED_SUBJECTS?: string;
+	TOOL_SCOPES?: string;
 	LOG_TOOL_CALLS?: string;
 	BUILDUO_GATEWAY_SECRET?: string;
 	APP?: { fetch(request: Request): Promise<Response> };
@@ -91,8 +96,28 @@ export function clearDiscoveryCache() {
 	discovered.clear();
 }
 
+/** TOOL_SCOPES as a map, or an error message when it isn't one. */
+export function parseToolScopes(value: string | undefined): ToolScopeMap | string | null {
+	if (!value?.trim()) return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(value);
+	} catch {
+		return 'TOOL_SCOPES is not valid JSON';
+	}
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'TOOL_SCOPES must be an object of tool name to scopes';
+	for (const scopes of Object.values(parsed)) {
+		if (!Array.isArray(scopes) || !scopes.every((x) => typeof x === 'string' && x.length > 0)) {
+			return 'TOOL_SCOPES values must be lists of scope names';
+		}
+	}
+	return parsed as ToolScopeMap;
+}
+
 /** What's missing from the configuration, or null when it's complete. */
 export function configProblem(env: GatewayEnv): string | null {
+	const scopes = parseToolScopes(env.TOOL_SCOPES);
+	if (typeof scopes === 'string') return scopes;
 	if (!env.OIDC_ISSUER) return 'OIDC_ISSUER is not set';
 	if (!env.BUILDUO_GATEWAY_SECRET || env.BUILDUO_GATEWAY_SECRET.length < 32) return 'BUILDUO_GATEWAY_SECRET is missing or shorter than 32 characters';
 	if (!env.APP && !env.UPSTREAM_URL) return 'set an APP service binding or UPSTREAM_URL';
@@ -110,7 +135,9 @@ function upstream(env: GatewayEnv) {
 
 export function gatewayFor(env: GatewayEnv) {
 	const issuer = env.OIDC_ISSUER!;
+	const toolScopes = parseToolScopes(env.TOOL_SCOPES);
 	return createGateway<GatewayApp>({
+		toolScopes: () => (toolScopes && typeof toolScopes === 'object' ? toolScopes : null),
 		issuer,
 		jwksUrl: env.OIDC_JWKS_URL || (() => discoverJwksUrl(issuer)),
 		audience: (app) => env.OIDC_AUDIENCE || app.appUrl,

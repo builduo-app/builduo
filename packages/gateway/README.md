@@ -51,6 +51,7 @@ access tokens carry your app's URL (`PUBLIC_URL`, or `OIDC_AUDIENCE`) as their a
 | `MCP_PATH` | defaults to `/mcp` |
 | `TENANT` | the data scope the app sees (`ctx.tenant.id`); defaults to `default` |
 | `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS`, `ALLOWED_SUBJECTS` | comma-separated; empty means anyone your provider signs in. Emails count only when the token doesn't say `email_verified: false` |
+| `TOOL_SCOPES` | JSON map of tool name to the scopes it needs, e.g. `{"approve_invoice":["invoices:write"]}` (what `tool({ scopes })` declares). A call outside the token's scopes gets `403 insufficient_scope`; `tools/list` hides it. Unlisted tools need no scope. The framework also checks the signed scopes itself |
 | `LOG_TOOL_CALLS` | `true` logs one JSON line per tool call (tool, status, caller, timing; no inputs) |
 
 ## Build your own deployment

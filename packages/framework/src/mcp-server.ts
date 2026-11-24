@@ -8,6 +8,20 @@ import { generateMcpAppHtml } from "./mcp-app-html.js";
 export type { McpHttpHandler };
 
 /**
+ * Whether the caller may see and call a tool (D7). Behind the gateway the caller's scopes arrive
+ * signed (`x-builduo-scopes`, already narrowed to what they hold now); a tool that declares scopes
+ * needs all of them. The gateway enforces this first; this is the second line, and the only one
+ * when a self-hosted gateway has no TOOL_SCOPES. Callers that didn't come through the gateway
+ * (local development, tests) aren't checked here.
+ */
+export function callableBy(user: { authSource?: string; scopes?: string[] } | undefined, service: ServiceDefinition): boolean {
+  const required = service.exposure.mcp?.scopes ?? [];
+  if (!required.length || user?.authSource !== "gateway") return true;
+  const held = user.scopes ?? [];
+  return required.every((s) => held.includes(s));
+}
+
+/**
  * Adapts the ModuleRegistry's MCP-exposed services into a stateless MCP
  * server using @modelcontextprotocol/server v2's createMcpHandler.
  *
@@ -36,7 +50,7 @@ export class McpServerAdapter {
    * request concern on CF Workers.
    */
   private buildFactory(c: Context): McpServerFactory {
-    const services = this.services;
+    const services = this.services.filter((s) => callableBy((c as any).get?.("authUser"), s));
     const createCtx = this.createContext;
     return () => {
       const server = new McpServer({ name: "buildee-mcp", version: "1.0.0" });
