@@ -1,5 +1,5 @@
 {
-  "name": "buildee",
+  "name": "my-buildee-app",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port=5173 --ip 0.0.0.0",

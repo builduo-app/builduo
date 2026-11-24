@@ -49,7 +49,7 @@ const features = {
 const modules: ModuleConfig[] = [tools];
 
 const config: AppConfig = {
-  name: "buildee",
+  name: "my-buildee-app",
 
   modules,
 

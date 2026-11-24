@@ -553,7 +553,7 @@ function buildOpenApiSpec(modules: ModuleExport[]) {
 
   return {
     openapi: "3.0.3",
-    info: { title: "buildee API", version: "1.0.0" },
+    info: { title: "my-buildee-app API", version: "1.0.0" },
     paths,
   };
 }
@@ -593,7 +593,7 @@ function main() {
   const cloudflare = readWranglerConfig();
 
   const result = {
-    name: "buildee",
+    name: "my-buildee-app",
     generatedAt: new Date().toISOString(),
     features: readFeatures(),
     modules: publicModules,

@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "buildee",
+  "name": "my-buildee-app",
   "compatibility_date": "2025-08-03",
   "compatibility_flags": ["nodejs_compat_v2"],
   "main": "./src/index.tsx",
@@ -12,17 +12,17 @@
   "r2_buckets": [
     {
       "binding": "R2_BUCKET",
-      "bucket_name": "buildee-storage",
+      "bucket_name": "my-buildee-app-files",
     },
   ],
-  // Jobs (ctx.enqueue) go to the platform's shared job queue. Apps only produce: the
-  // queue-consumer router consumes it and calls this worker's /__jobs, which checks each
-  // job's signature. Don't add a consumer here.
+  // Jobs (ctx.enqueue). On Builduo they go to the platform's shared job queue and come back
+  // through /__jobs (Builduo writes its own bindings at deploy). Self-hosted on your own
+  // Cloudflare account, create this queue and add a consumer for it on this worker.
   "queues": {
     "producers": [
       {
         "binding": "TASK_QUEUE",
-        "queue": "my-builduo-app-jobs",
+        "queue": "my-buildee-app-jobs",
       },
     ],
   },
