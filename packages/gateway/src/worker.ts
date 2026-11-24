@@ -1,0 +1,155 @@
+/**
+ * The standalone gateway worker: one MCP server behind any OpenID Connect provider.
+ *
+ *   MCP client ──OAuth──▶ your OIDC provider (Auth0, Okta, Keycloak, Entra ID, Google, …)
+ *        │
+ *        └──Bearer──▶ this worker ──signed X-Builduo-User-* headers──▶ your Buildee app
+ *
+ * Configure with env vars (wrangler.jsonc "vars", secrets for the secret):
+ *
+ *   OIDC_ISSUER             required. The provider's issuer URL, exactly as in its tokens.
+ *   OIDC_JWKS_URL           optional. Found through the issuer's discovery document when unset.
+ *   OIDC_AUDIENCE           optional. The `aud` tokens must carry; defaults to PUBLIC_URL.
+ *   OIDC_REQUIRED_SCOPE     optional. A scope every token must carry (e.g. `mcp:tools`).
+ *   PUBLIC_URL              optional. The app's URL as clients see it; defaults to the request origin.
+ *   MCP_PATH                optional. Defaults to `/mcp`.
+ *   TENANT                  optional. The data scope the app sees; defaults to `default`.
+ *   ALLOWED_EMAILS          optional. Comma-separated; with the two below, who may call. Empty: anyone
+ *   ALLOWED_EMAIL_DOMAINS   optional.  the provider signs in. Emails count only when the token
+ *   ALLOWED_SUBJECTS        optional.  doesn't say `email_verified: false`.
+ *   LOG_TOOL_CALLS          optional. `true` logs one JSON line per tool call (no inputs or outputs).
+ *   BUILDUO_GATEWAY_SECRET  secret, required. Shared with the app, which verifies the signature.
+ *                           (The header contract keeps its original X-Builduo-* names.)
+ *   APP                     service binding to the app's worker, or
+ *   UPSTREAM_URL            the app's URL when it runs elsewhere (e.g. @buildee/node).
+ */
+import { createGateway, json, type GatewayApp } from './core.js';
+import { JwksUnavailableError, type AccessClaims } from './jwks.js';
+import { toolCallOutcomes } from './logging.js';
+
+export interface GatewayEnv {
+	OIDC_ISSUER?: string;
+	OIDC_JWKS_URL?: string;
+	OIDC_AUDIENCE?: string;
+	OIDC_REQUIRED_SCOPE?: string;
+	PUBLIC_URL?: string;
+	MCP_PATH?: string;
+	TENANT?: string;
+	ALLOWED_EMAILS?: string;
+	ALLOWED_EMAIL_DOMAINS?: string;
+	ALLOWED_SUBJECTS?: string;
+	LOG_TOOL_CALLS?: string;
+	BUILDUO_GATEWAY_SECRET?: string;
+	APP?: { fetch(request: Request): Promise<Response> };
+	UPSTREAM_URL?: string;
+}
+
+const list = (value: string | undefined) =>
+	(value ?? '')
+		.split(',')
+		.map((v) => v.trim().toLowerCase())
+		.filter(Boolean);
+
+const trimSlash = (url: string) => url.replace(/\/+$/, '');
+
+/** Whether the access lists admit this caller; no lists means anyone with a valid token. */
+export function allowedBy(env: GatewayEnv, claims: AccessClaims): boolean {
+	const emails = list(env.ALLOWED_EMAILS);
+	const domains = list(env.ALLOWED_EMAIL_DOMAINS).map((d) => d.replace(/^@/, ''));
+	const subjects = list(env.ALLOWED_SUBJECTS);
+	if (!emails.length && !domains.length && !subjects.length) return true;
+	if (subjects.includes(claims.sub.toLowerCase())) return true;
+	const email = typeof claims.email === 'string' && claims.email_verified !== false ? claims.email.toLowerCase() : '';
+	if (!email) return false;
+	return emails.includes(email) || domains.includes(email.slice(email.lastIndexOf('@') + 1));
+}
+
+const discovered = new Map<string, { at: number; jwksUrl: string }>();
+const DISCOVERY_TTL_MS = 60 * 60_000;
+
+/** The provider's JWKS URL from its OpenID discovery document (cached for an hour). */
+export async function discoverJwksUrl(issuer: string, now = Date.now()): Promise<string> {
+	const hit = discovered.get(issuer);
+	if (hit && now - hit.at < DISCOVERY_TTL_MS) return hit.jwksUrl;
+	let doc: { issuer?: string; jwks_uri?: string };
+	try {
+		const res = await fetch(`${trimSlash(issuer)}/.well-known/openid-configuration`, { headers: { Accept: 'application/json' } });
+		if (!res.ok) throw new Error(`discovery returned ${res.status}`);
+		doc = (await res.json()) as typeof doc;
+	} catch (err) {
+		if (hit) return hit.jwksUrl;
+		throw new JwksUnavailableError(`OpenID discovery failed: ${(err as Error).message}`);
+	}
+	if (doc.issuer !== issuer || typeof doc.jwks_uri !== 'string') {
+		throw new JwksUnavailableError("the provider's discovery document doesn't match OIDC_ISSUER");
+	}
+	discovered.set(issuer, { at: now, jwksUrl: doc.jwks_uri });
+	return doc.jwks_uri;
+}
+
+export function clearDiscoveryCache() {
+	discovered.clear();
+}
+
+/** What's missing from the configuration, or null when it's complete. */
+export function configProblem(env: GatewayEnv): string | null {
+	if (!env.OIDC_ISSUER) return 'OIDC_ISSUER is not set';
+	if (!env.BUILDUO_GATEWAY_SECRET || env.BUILDUO_GATEWAY_SECRET.length < 32) return 'BUILDUO_GATEWAY_SECRET is missing or shorter than 32 characters';
+	if (!env.APP && !env.UPSTREAM_URL) return 'set an APP service binding or UPSTREAM_URL';
+	return null;
+}
+
+function upstream(env: GatewayEnv) {
+	return (request: Request): Promise<Response> => {
+		if (env.APP) return env.APP.fetch(request);
+		const from = new URL(request.url);
+		const to = new URL(`${from.pathname}${from.search}`, trimSlash(env.UPSTREAM_URL!) + '/');
+		return fetch(new Request(to, request));
+	};
+}
+
+export function gatewayFor(env: GatewayEnv) {
+	const issuer = env.OIDC_ISSUER!;
+	return createGateway<GatewayApp>({
+		issuer,
+		jwksUrl: env.OIDC_JWKS_URL || (() => discoverJwksUrl(issuer)),
+		audience: (app) => env.OIDC_AUDIENCE || app.appUrl,
+		scope: env.OIDC_REQUIRED_SCOPE || undefined,
+		async resolveApp(url) {
+			return {
+				appUrl: trimSlash(env.PUBLIC_URL || url.origin),
+				mcpPath: env.MCP_PATH || '/mcp',
+				secrets: [env.BUILDUO_GATEWAY_SECRET!],
+				tenant: env.TENANT || 'default',
+				forward: upstream(env),
+			};
+		},
+		admit(_app, claims) {
+			return allowedBy(env, claims) ? null : json(403, { error: 'forbidden', error_description: "You don't have access to this app" });
+		},
+		onToolCalls:
+			env.LOG_TOOL_CALLS === 'true'
+				? async ({ claims, calls, response, ms }) => {
+						for (const { call, status } of await toolCallOutcomes(calls, response)) {
+							console.log(JSON.stringify({ event: 'tool_call', tool: call.tool, status, sub: claims.sub, ms, http: response.status }));
+						}
+					}
+				: undefined,
+	});
+}
+
+export default {
+	async fetch(request: Request, env: GatewayEnv, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
+		const problem = configProblem(env);
+		if (problem) {
+			console.error(`[gateway] not configured: ${problem}`);
+			return json(500, { error: 'gateway_not_configured', error_description: problem });
+		}
+		try {
+			return await gatewayFor(env).fetch(request, ctx);
+		} catch (err) {
+			console.error('[gateway] unhandled error', err);
+			return json(502, { error: 'bad_gateway' });
+		}
+	},
+};
