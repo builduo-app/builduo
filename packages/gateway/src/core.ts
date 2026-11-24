@@ -29,7 +29,7 @@ export interface GatewayApp {
 	mcpPath: string;
 	/** Signing secrets, newest first; the gateway signs with the first. */
 	secrets: string[];
-	/** The data scope the app sees (`X-Builduo-User-Tenant`) when the token carries none. */
+	/** The data scope the app sees (`x-builduo-tenant`) when the token carries none. */
 	tenant: string;
 	/** Send a request on to the app. */
 	forward(request: Request): Promise<Response>;
@@ -59,6 +59,8 @@ export interface GatewayOptions<App extends GatewayApp = GatewayApp> {
 	scope?: string;
 	/** A `token_use` value every token must carry (Builduo: `oauth`). */
 	tokenUse?: string;
+	/** Accept an array `aud` containing the audience (default true; see VerifyOptions). */
+	audienceArray?: boolean;
 	/**
 	 * A claim naming the app's tenant. When set, a token must carry it and it must equal
 	 * `app.tenant` (Builduo: `tenant`, the project id).
@@ -87,12 +89,15 @@ function isMcpPath(path: string, mcpPath: string) {
 	return path === mcpPath || path.startsWith(`${mcpPath}/`);
 }
 
-/** The identity the gateway signs for a verified token. */
+/**
+ * The identity the gateway signs for a verified token. An email the provider says is unverified
+ * (`email_verified: false`) is left out: apps treat the signed email as the person's.
+ */
 export function identityFrom(claims: AccessClaims, app: GatewayApp, tenantClaim?: string) {
 	const tenant = tenantClaim && typeof claims[tenantClaim] === 'string' ? (claims[tenantClaim] as string) : app.tenant;
 	return {
 		id: claims.sub,
-		email: typeof claims.email === 'string' ? claims.email : '',
+		email: typeof claims.email === 'string' && claims.email_verified !== false ? claims.email : '',
 		name: typeof claims.name === 'string' ? claims.name : '',
 		scopes: scopesOf(claims),
 		tenant,
@@ -155,6 +160,7 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 				audience: audienceFor(app),
 				scope: options.scope,
 				tokenUse: options.tokenUse,
+				audienceArray: options.audienceArray,
 			});
 		} catch (err) {
 			if (err instanceof JwksUnavailableError) {

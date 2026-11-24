@@ -12,6 +12,7 @@ export interface AccessClaims {
 	aud: string | string[];
 	sub: string;
 	exp: number;
+	nbf?: number;
 	iat?: number;
 	/** Space-separated scopes (OAuth `scope`) */
 	scope?: string;
@@ -149,6 +150,12 @@ export interface VerifyOptions {
 	scope?: string;
 	/** A required `token_use` claim (Builduo's tokens say `oauth`); not checked when unset. */
 	tokenUse?: string;
+	/**
+	 * Accept `aud` as an array that contains the audience (RFC 7519 allows it; OpenID providers
+	 * send arrays when a token serves several APIs). Default true. Off, `aud` must be exactly the
+	 * audience string: Builduo's dispatch worker keeps that, its issuer never sends arrays.
+	 */
+	audienceArray?: boolean;
 	now?: number;
 }
 
@@ -180,9 +187,11 @@ export async function verifyAccessToken(token: string, opts: VerifyOptions): Pro
 	const now = Math.floor(nowMs / 1000);
 	if (opts.tokenUse !== undefined && claims.token_use !== opts.tokenUse) throw new TokenError('not an access token');
 	if (claims.iss !== opts.issuer) throw new TokenError('wrong issuer');
-	const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-	if (!audiences.includes(opts.audience)) throw new TokenError('wrong audience');
+	const audienceOk =
+		claims.aud === opts.audience || (opts.audienceArray !== false && Array.isArray(claims.aud) && claims.aud.includes(opts.audience));
+	if (!audienceOk) throw new TokenError('wrong audience');
 	if (typeof claims.exp !== 'number' || claims.exp + LEEWAY_S <= now) throw new TokenError('expired');
+	if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf - LEEWAY_S > now)) throw new TokenError('not valid yet');
 	if (typeof claims.sub !== 'string' || !claims.sub) throw new TokenError('no subject');
 	if (opts.scope && !scopesOf(claims).includes(opts.scope)) throw new TokenError('insufficient scope');
 	return claims;

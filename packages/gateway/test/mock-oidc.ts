@@ -7,7 +7,7 @@ export interface MockProvider {
 	jwksUrl: string;
 	tokenEndpoint: string;
 	/** Sign an access token; claims override the defaults. */
-	token(claims?: Record<string, unknown>, opts?: { kid?: string; alg?: 'RS256' | 'ES256' }): Promise<string>;
+	token(claims?: Record<string, unknown>, opts?: { kid?: string; alg?: 'RS256' | 'ES256'; foreignKey?: boolean }): Promise<string>;
 	/** Answer a provider URL, or null when the URL isn't the provider's. */
 	handle(request: Request): Promise<Response | null>;
 	/** Make the JWKS and discovery endpoints fail (outage). */
@@ -29,6 +29,12 @@ export async function mockProvider(issuer = 'https://idp.example.test', defaults
 		['sign', 'verify'],
 	)) as CryptoKeyPair;
 	const ec = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair;
+	// Never published: a token signed with it must not verify, whatever kid it names
+	const foreign = (await crypto.subtle.generateKey(
+		{ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+		true,
+		['sign', 'verify'],
+	)) as CryptoKeyPair;
 	const rsaJwk = { ...(await crypto.subtle.exportKey('jwk', rsa.publicKey)), kid: 'rsa1', use: 'sig', alg: 'RS256' };
 	const ecJwk = { ...(await crypto.subtle.exportKey('jwk', ec.publicKey)), kid: 'ec1', use: 'sig', alg: 'ES256' };
 	const jwksUrl = `${issuer}/jwks`;
@@ -48,7 +54,7 @@ export async function mockProvider(issuer = 'https://idp.example.test', defaults
 			const data = new TextEncoder().encode(input);
 			const sig =
 				alg === 'RS256'
-					? await crypto.subtle.sign('RSASSA-PKCS1-v1_5', rsa.privateKey, data)
+					? await crypto.subtle.sign('RSASSA-PKCS1-v1_5', opts.foreignKey ? foreign.privateKey : rsa.privateKey, data)
 					: await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ec.privateKey, data);
 			return `${input}.${b64url(new Uint8Array(sig))}`;
 		},
