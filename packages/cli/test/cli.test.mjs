@@ -210,6 +210,26 @@ test("logs prints tool calls and errors oldest first", async () => {
   await ctx.fake.close();
 });
 
+test("settings shows and changes a bring-your-own project's MCP path; dev picks it up", async () => {
+  const ctx = await setup();
+  ctx.fake.data.project.kind = "byo";
+  await loggedIn(ctx);
+  await run(["link", "p1"], { cwd: ctx.cwd, env: ctx.env });
+  const res = await run(["settings", "--mcp-path", "/api/mcp", "--entry", "src/server.ts"], { cwd: ctx.cwd, env: ctx.env });
+  assert.equal(res.code, 0, res.stderr);
+  assert.match(res.stdout, /MCP path\s+\/api\/mcp/);
+  assert.match(res.stdout, /entry\s+src\/server\.ts/);
+  const patch = ctx.fake.received.find((r) => r.method === "PATCH");
+  assert.deepEqual(patch.body, { mcpPath: "/api/mcp", entry: "src/server.ts" });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.cwd, ".buildee/project.json"), "utf8")).mcpPath, "/api/mcp");
+
+  ctx.fake.data.project.kind = "buildee";
+  const refused = await run(["settings", "--mcp-path", "/x"], { cwd: ctx.cwd, env: ctx.env });
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /Only bring-your-own projects/);
+  await ctx.fake.close();
+});
+
 test("an expired access token is refreshed", async () => {
   const ctx = await setup();
   await loggedIn(ctx);

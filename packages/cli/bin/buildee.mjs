@@ -9,6 +9,7 @@ import { dev } from "../src/dev.mjs";
 import { linkProject, pull } from "../src/project.mjs";
 import { listSecrets, setSecret } from "../src/secrets.mjs";
 import { logs } from "../src/logs.mjs";
+import { settings } from "../src/settings.mjs";
 
 const HELP = `buildee: build MCP tools with Buildee and host them on Builduo
 
@@ -25,6 +26,8 @@ Usage: buildee <command> [options]
   deploy              Deploy this folder to Builduo  (not available yet)
   secrets set NAME    Set a secret (asked for, or read from stdin; never printed)
   secrets list        Secret names and whether each is set
+  settings            Show the project's kind and MCP path; for bring-your-own servers change them
+                      --mcp-path /mcp  --entry src/index.ts  --build-command "npm run build"
   logs                Recent tool calls and errors  --since 1h  --tool NAME  --level error  --follow  --json
 
 Global options: --url <Builduo URL> (or BUILDUO_URL), --project <id>, -h/--help, -v/--version`;
@@ -98,6 +101,9 @@ async function main() {
         return 0;
       }
       throw new CliError(`Unknown: buildee secrets ${sub}. Use \`secrets set NAME\` or \`secrets list\`.`);
+    case "settings":
+      await settings(cwd, flags);
+      return 0;
     case "logs":
       await logs(cwd, flags);
       return 0;

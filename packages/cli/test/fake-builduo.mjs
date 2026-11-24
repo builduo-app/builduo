@@ -107,6 +107,11 @@ export async function startFakeBuilduo(state = {}) {
       const secret = p.match(/^\/projects\/p1\/secrets\/([A-Za-z_0-9]+)$/);
       if (secret && req.method === "PUT") return send(200, { name: secret[1], set: true, live: true });
       if (p === "/projects/p1/logs") return send(200, data.logs);
+      if (p === "/projects/p1/settings" && req.method === "PATCH") {
+        if (data.project.kind !== "byo") return send(409, { code: "NOT_AVAILABLE", message: "Only bring-your-own projects have an MCP path, entry or build command; Buildee apps serve /mcp." });
+        Object.assign(data.project, body);
+        return send(200, data.project);
+      }
       return send(404, { code: "NOT_FOUND", message: "Project not found" });
     }
     send(404, { error: "not_found" });

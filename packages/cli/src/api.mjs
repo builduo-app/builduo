@@ -64,6 +64,6 @@ export function client(url) {
   return {
     get: (path) => request("GET", path),
     put: (path, body) => request("PUT", path, body),
-    post: (path, body) => request("POST", path, body),
+    post: (path, body, method = "POST") => request(method, path, body),
   };
 }
