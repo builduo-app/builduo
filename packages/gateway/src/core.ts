@@ -148,13 +148,14 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 	}
 
 	function metadata(app: App) {
+		const supported = scopesSupported(app);
 		return json(
 			200,
 			{
 				resource: app.appUrl,
 				authorization_servers: [options.issuer],
 				bearer_methods_supported: ['header'],
-				...(scopesSupported(app).length ? { scopes_supported: scopesSupported(app) } : {}),
+				...(supported.length ? { scopes_supported: supported } : {}),
 				resource_name: app.appUrl,
 			},
 			{ 'Cache-Control': 'public, max-age=300' },
@@ -223,6 +224,10 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 			try {
 				parsed = JSON.parse(new TextDecoder().decode(body));
 			} catch {
+				// With tool scopes the gateway must see every call: a body it can't read isn't forwarded
+				if (enforce) {
+					return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: the request body is not JSON' } });
+				}
 				parsed = undefined;
 			}
 		}

@@ -19,9 +19,10 @@ export {
 } from './jwks.js';
 export type { AccessClaims, VerifyOptions } from './jwks.js';
 export { applyIdentity, stripClientHeaders } from './signing.js';
-export { missingScopes, hasToolScopes, declaredScopes, heldScopes, filterToolsList, rpcMessages } from './scopes.js';
+export { requiredScopes, missingScopes, hasToolScopes, declaredScopes, heldScopes, filterToolsList, rpcMessages } from './scopes.js';
 export type { ToolScopeMap } from './scopes.js';
 export { toolCallsIn, rpcResponsesIn, toolCallOutcomes } from './logging.js';
 export type { ToolCall, RpcResponse, ToolCallOutcome } from './logging.js';
 export { default as gatewayWorker, gatewayFor, allowedBy, discoverJwksUrl, clearDiscoveryCache, configProblem } from './worker.js';
-export type { GatewayEnv } from './worker.js';
+export type { GatewayEnv, ToolScopesSetting } from './worker.js';
+export { parseToolScopes } from './worker.js';

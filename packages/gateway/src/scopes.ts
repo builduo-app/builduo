@@ -8,10 +8,19 @@
 /** Required scopes per tool name. A tool that isn't listed needs none. */
 export type ToolScopeMap = Record<string, string[]>;
 
+/**
+ * The scopes `tool` needs. Own keys only: a tool called `constructor` or `__proto__` must not
+ * resolve to something on Object.prototype.
+ */
+export function requiredScopes(map: ToolScopeMap | null | undefined, tool: string): string[] {
+	if (!map || !Object.hasOwn(map, tool)) return [];
+	const required = map[tool];
+	return Array.isArray(required) ? required : [];
+}
+
 /** The scopes `tool` needs that `held` lacks (empty when the caller may call it). */
 export function missingScopes(map: ToolScopeMap | null | undefined, tool: string, held: readonly string[]): string[] {
-	const required = map?.[tool] ?? [];
-	return required.filter((s) => !held.includes(s));
+	return requiredScopes(map, tool).filter((s) => !held.includes(s));
 }
 
 /** Whether the map names any scope at all (no map, or only scope-less tools, means nothing to enforce). */
@@ -54,6 +63,10 @@ function filterReply(reply: any, listIds: unknown[], map: ToolScopeMap, held: re
 	};
 }
 
+/**
+ * Filter one JSON-RPC payload (single reply or batch). Null when it isn't JSON: the caller then
+ * refuses the answer rather than pass it on unfiltered.
+ */
 function filterJson(text: string, listIds: unknown[], map: ToolScopeMap, held: readonly string[]): string | null {
 	let value: unknown;
 	try {
@@ -66,28 +79,40 @@ function filterJson(text: string, listIds: unknown[], map: ToolScopeMap, held: r
 }
 
 /**
+ * Filter an SSE body event by event: an event's `data:` lines are joined (the SSE rule), parsed,
+ * filtered and written back as one line. CRLF and CR line ends are accepted. Null when an event
+ * carries data that isn't JSON.
+ */
+function filterSse(text: string, listIds: unknown[], map: ToolScopeMap, held: readonly string[]): string | null {
+	const events = text.replace(/\r\n?/g, '\n').split(/\n\n/);
+	const out: string[] = [];
+	for (const event of events) {
+		const lines = event.split('\n');
+		const data = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, ''));
+		if (!data.length) {
+			out.push(event);
+			continue;
+		}
+		const filtered = filterJson(data.join('\n'), listIds, map, held);
+		if (filtered === null) return null;
+		out.push([...lines.filter((l) => !l.startsWith('data:')), `data: ${filtered}`].join('\n'));
+	}
+	return out.join('\n\n');
+}
+
+/**
  * The app's answer with the tools the caller can't call removed from the `tools/list` replies
  * (`listIds`: the ids of the tools/list requests). Handles JSON and SSE (streamable HTTP) bodies.
- * A body it can't read is replaced by a JSON-RPC error rather than passed on unfiltered.
+ * A body it can't read is replaced by a 502 JSON-RPC error rather than passed on unfiltered.
  */
 export async function filterToolsList(response: Response, listIds: unknown[], map: ToolScopeMap, held: readonly string[]): Promise<Response> {
 	const contentType = response.headers.get('content-type') ?? '';
 	const text = await response.text();
 	let body: string | null;
-	if (contentType.includes('text/event-stream')) {
-		body = text
-			.split('\n')
-			.map((line) => {
-				if (!line.startsWith('data:')) return line;
-				const filtered = filterJson(line.slice(5).trim(), listIds, map, held);
-				return filtered === null ? line : `data: ${filtered}`;
-			})
-			.join('\n');
-	} else if (!text) {
-		body = text;
-	} else {
-		body = filterJson(text, listIds, map, held);
-	}
+	if (contentType.includes('text/event-stream')) body = filterSse(text, listIds, map, held);
+	else if (!text) body = text;
+	else body = filterJson(text, listIds, map, held);
+
 	const headers = new Headers(response.headers);
 	headers.delete('content-length');
 	if (body === null) {

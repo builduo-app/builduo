@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import type { ModuleRegistry } from "./registry.js";
 import type { ServiceContext, ServiceDefinition } from "./types.js";
 import { generateMcpAppHtml } from "./mcp-app-html.js";
+import { AuthMiddleware, type AuthUser } from "./auth.js";
 
 export type { McpHttpHandler };
 
@@ -14,7 +15,7 @@ export type { McpHttpHandler };
  * when a self-hosted gateway has no TOOL_SCOPES. Callers that didn't come through the gateway
  * (local development, tests) aren't checked here.
  */
-export function callableBy(user: { authSource?: string; scopes?: string[] } | undefined, service: ServiceDefinition): boolean {
+export function callableBy(user: Pick<AuthUser, "authSource" | "scopes"> | undefined, service: ServiceDefinition): boolean {
   const required = service.exposure.mcp?.scopes ?? [];
   if (!required.length || user?.authSource !== "gateway") return true;
   const held = user.scopes ?? [];
@@ -50,7 +51,7 @@ export class McpServerAdapter {
    * request concern on CF Workers.
    */
   private buildFactory(c: Context): McpServerFactory {
-    const services = this.services.filter((s) => callableBy((c as any).get?.("authUser"), s));
+    const services = this.services.filter((s) => callableBy(AuthMiddleware.getUserFromContext(c), s));
     const createCtx = this.createContext;
     return () => {
       const server = new McpServer({ name: "buildee-mcp", version: "1.0.0" });

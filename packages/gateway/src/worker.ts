@@ -96,28 +96,34 @@ export function clearDiscoveryCache() {
 	discovered.clear();
 }
 
-/** TOOL_SCOPES as a map, or an error message when it isn't one. */
-export function parseToolScopes(value: string | undefined): ToolScopeMap | string | null {
-	if (!value?.trim()) return null;
+export type ToolScopesSetting = { ok: true; map: ToolScopeMap | null } | { ok: false; error: string };
+
+/** TOOL_SCOPES read: no setting (null map), a map, or why it isn't one. */
+export function parseToolScopes(value: string | undefined): ToolScopesSetting {
+	if (!value?.trim()) return { ok: true, map: null };
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(value);
 	} catch {
-		return 'TOOL_SCOPES is not valid JSON';
+		return { ok: false, error: 'TOOL_SCOPES is not valid JSON' };
 	}
-	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'TOOL_SCOPES must be an object of tool name to scopes';
-	for (const scopes of Object.values(parsed)) {
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		return { ok: false, error: 'TOOL_SCOPES must be an object of tool name to scopes' };
+	}
+	const map: ToolScopeMap = Object.create(null);
+	for (const [tool, scopes] of Object.entries(parsed)) {
 		if (!Array.isArray(scopes) || !scopes.every((x) => typeof x === 'string' && x.length > 0)) {
-			return 'TOOL_SCOPES values must be lists of scope names';
+			return { ok: false, error: 'TOOL_SCOPES values must be lists of scope names' };
 		}
+		map[tool] = scopes;
 	}
-	return parsed as ToolScopeMap;
+	return { ok: true, map };
 }
 
 /** What's missing from the configuration, or null when it's complete. */
 export function configProblem(env: GatewayEnv): string | null {
 	const scopes = parseToolScopes(env.TOOL_SCOPES);
-	if (typeof scopes === 'string') return scopes;
+	if (!scopes.ok) return scopes.error;
 	if (!env.OIDC_ISSUER) return 'OIDC_ISSUER is not set';
 	if (!env.BUILDUO_GATEWAY_SECRET || env.BUILDUO_GATEWAY_SECRET.length < 32) return 'BUILDUO_GATEWAY_SECRET is missing or shorter than 32 characters';
 	if (!env.APP && !env.UPSTREAM_URL) return 'set an APP service binding or UPSTREAM_URL';
@@ -137,7 +143,7 @@ export function gatewayFor(env: GatewayEnv) {
 	const issuer = env.OIDC_ISSUER!;
 	const toolScopes = parseToolScopes(env.TOOL_SCOPES);
 	return createGateway<GatewayApp>({
-		toolScopes: () => (toolScopes && typeof toolScopes === 'object' ? toolScopes : null),
+		toolScopes: () => (toolScopes.ok ? toolScopes.map : null),
 		issuer,
 		jwksUrl: env.OIDC_JWKS_URL || (() => discoverJwksUrl(issuer)),
 		audience: (app) => env.OIDC_AUDIENCE || app.appUrl,

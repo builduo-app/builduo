@@ -308,6 +308,46 @@ export function gatewayConformance(target: ConformanceTarget, { describe, it, ex
 			expect((await target.call('/mcp', mcpPost(await target.token(), callTool('approve_invoice')))).status).toBe(200);
 		});
 
+		it('refuses a body it cannot parse (400) instead of forwarding it unchecked', async () => {
+			await target.setToolScopes(SCOPES);
+			const init = mcpPost(await reader(), {});
+			const res = await target.call('/mcp', { ...init, body: '{"jsonrpc":"2.0","method":"tools/call",' });
+			expect(res.status).toBe(400);
+			expect(target.forwarded()).toHaveLength(0);
+		});
+
+		it('treats tool names that are Object.prototype keys as ordinary unscoped tools', async () => {
+			await target.setToolScopes(SCOPES);
+			for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+				const res = await target.call('/mcp', mcpPost(await reader(), callTool(name)));
+				expect(res.status, name).toBe(200);
+			}
+		});
+
+		it('filters SSE events whose JSON spans several data lines, with CRLF line ends', async () => {
+			await target.setToolScopes(SCOPES);
+			const json = JSON.stringify(toolsReply(), null, 2).split('\n');
+			const event = ['event: message', ...json.map((l) => `data: ${l}`)].join('\r\n') + '\r\n\r\n';
+			target.setAppResponse(() => new Response(event, { headers: { 'Content-Type': 'text/event-stream' } }));
+			const sse = await (await target.call('/mcp', mcpPost(await reader(), list))).text();
+			expect(sse).not.toContain('approve_invoice');
+			const data = JSON.parse(sse.split('\n').find((l) => l.startsWith('data:'))!.slice(5));
+			expect(data.result.tools.map((t: { name: string }) => t.name)).toEqual(['list_invoices', 'ping']);
+		});
+
+		it('answers 502 instead of passing on a tool list it cannot read (JSON or SSE)', async () => {
+			await target.setToolScopes(SCOPES);
+			target.setAppResponse(() => new Response('{"tools": [approve_invoice', { headers: { 'Content-Type': 'application/json' } }));
+			const res = await target.call('/mcp', mcpPost(await reader(), list));
+			expect(res.status).toBe(502);
+			expect(await res.text()).not.toContain('approve_invoice');
+
+			target.setAppResponse(() => new Response('data: {"result": approve_invoice\n\n', { headers: { 'Content-Type': 'text/event-stream' } }));
+			const sse = await target.call('/mcp', mcpPost(await reader(), list));
+			expect(sse.status).toBe(502);
+			expect(await sse.text()).not.toContain('approve_invoice');
+		});
+
 		if (target.revokeScope) {
 			it('stops honouring a revoked scope once the config refreshes, although the token still carries it', async () => {
 				await target.setToolScopes(SCOPES);
