@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Packed packages on a clean install (Phase 3 test seam): pack @buildee/framework, @buildee/cli,
-# @buildee/gateway-auth and create-buildee-app as they'd be published, create a project outside
-# the monorepo from the packed create-buildee-app, install it from the tarballs plus the public
-# registry, type-check it, and call tools/list through `buildee dev`.
+# Packed packages on a clean install (Phase 3 and 4 test seam): pack every public package as it
+# would be published, create a project in an empty directory from the packed create-buildee-app
+# (no monorepo, no Builduo credentials), install it from the tarballs plus the public registry,
+# check the optional heavy modules stay out, type-check it, and call tools/list through
+# `buildee dev`; then load the packed @buildee/gateway and @buildee/node.
 # Needs network access to the npm registry. Usage: scripts/check-packed-install.sh [workdir]
 set -euo pipefail
 
@@ -13,10 +14,10 @@ TSC_BIN="$V2/packages/framework/node_modules/.bin"
 mkdir -p "$PACKS"
 
 echo "==> Packing into $PACKS"
-for p in framework gateway-auth cli create-buildee-app; do
+for p in framework gateway-auth gateway node cli create-buildee-app; do
   (cd "$V2/packages/$p" && PATH="$TSC_BIN:$PATH" pnpm pack --pack-destination "$PACKS" >/dev/null)
 done
-rm -rf "$V2/packages/framework/dist" "$V2/packages/gateway-auth/dist"
+rm -rf "$V2/packages/framework/dist" "$V2/packages/gateway-auth/dist" "$V2/packages/gateway/dist" "$V2/packages/node/dist"
 ls "$PACKS"
 
 echo "==> Creating a project from the packed create-buildee-app"
@@ -40,6 +41,11 @@ fs.writeFileSync(path.join(app, "package.json"), JSON.stringify(pkg, null, 2));
 ' "$APP" "$PACKS"
 (cd "$APP" && npm install --no-audit --no-fund --loglevel=error)
 
+echo "==> Optional modules stay out of a fresh install (D19, plan 4.3)"
+for heavy in @browserbasehq/stagehand playwright @cloudflare/playwright googleapis grammy better-auth; do
+  test ! -e "$APP/node_modules/$heavy" || { echo "$heavy is installed by default; it belongs in a module"; exit 1; }
+done
+
 echo "==> Type-checking"
 (cd "$APP" && npx tsc --noEmit)
 test ! -e "$APP/node_modules/@buildee/framework/src" || { echo "framework shipped its TS source"; exit 1; }
@@ -57,3 +63,18 @@ for t in add_invoice list_invoices list_overdue mark_paid; do
   echo "$OUT" | grep -q "\"$t\"" || { echo "tools/list is missing $t: $OUT"; exit 1; }
 done
 echo "OK: packed install type-checks and serves add_invoice, list_invoices, list_overdue, mark_paid ($WORK)"
+
+echo "==> The packed @buildee/gateway and @buildee/node load from their published entry points"
+mkdir -p "$WORK/selfhost"
+(cd "$WORK/selfhost" && npm init -y >/dev/null && npm install --no-audit --no-fund --loglevel=error \
+  "$(ls "$PACKS"/buildee-gateway-0*.tgz)" "$(ls "$PACKS"/buildee-node-*.tgz)" "$(ls "$PACKS"/buildee-framework-*.tgz)" \
+  && node --input-type=module -e '
+import { gatewayWorker, createGateway } from "@buildee/gateway";
+import { createNodeApp, createDiskStorage } from "@buildee/node";
+if (typeof gatewayWorker.fetch !== "function" || typeof createGateway !== "function") throw new Error("gateway exports");
+if (typeof createNodeApp !== "function" || typeof createDiskStorage !== "function") throw new Error("node exports");
+const res = await gatewayWorker.fetch(new Request("https://x.test/mcp"), {});
+if (res.status !== 500) throw new Error("an unconfigured gateway should say so");
+console.log("gateway and node load");
+')
+echo "OK: packed @buildee/gateway and @buildee/node load"
