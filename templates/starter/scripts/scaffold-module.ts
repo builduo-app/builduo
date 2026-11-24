@@ -118,7 +118,8 @@ function registerModuleInConfig(name: string) {
 
   // 2. Add the module to the modules array
   //    Find the last entry in the modules array and append after it
-  const modulesArrayPattern = /modules:\s*\[([^\]]*)\]/s;
+  // `const modules: ModuleConfig[] = [...]` (the template), or an inline `modules: [...]`
+  const modulesArrayPattern = /(?:const modules: ModuleConfig\[\] = |modules:\s*)\[([^\]]*)\]/s;
   const modulesMatch = modulesArrayPattern.exec(content);
   if (modulesMatch) {
     const arrayContent = modulesMatch[1];

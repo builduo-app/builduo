@@ -1,0 +1,8 @@
+# Local settings for `buildee dev` (copy to .dev.vars, which is never committed).
+
+# Postgres for ctx.db. Any Postgres works (Neon's free tier, or a local one).
+# Without it, tools that use ctx.db say the app has no database.
+DATABASE_URL=
+
+# Secrets your tools declare in defineTools({ secrets }) go here too, e.g.
+# STRIPE_KEY=sk_test_...

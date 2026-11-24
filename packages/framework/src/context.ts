@@ -1,8 +1,10 @@
-import type { ServiceContext } from "./types.js";
+import type { Secrets, ServiceContext } from "./types.js";
+import type { DrizzleClient } from "./database.js";
 import { createIntegrationsClient, type IntegrationsEnv } from "./integrations.js";
 import { gatewaySecrets } from "./gateway-auth.js";
 import { signJob } from "./gateway-contract.js";
 import { createNotifier } from "./notify.js";
+import { createPgVectors, createR2Storage, createWorkersAiClient } from "./building-blocks.js";
 
 /**
  * The message envelope sent to the queue when running in Workers for Platforms mode.
@@ -46,10 +48,13 @@ export function createServiceContext(
   // The project's connected accounts (D29), from worker secrets; independent of the caller
   const oomol = createIntegrationsClient(env as unknown as IntegrationsEnv);
 
-  return {
-    db: (overrides?.db ?? null) as ServiceContext["db"],
+  const context: ServiceContext = {
+    db: null as unknown as DrizzleClient, // replaced by the getter below
+    secrets: createSecrets(env as unknown as Record<string, unknown>),
+    storage: createR2Storage(env.R2_BUCKET),
+    ai: createWorkersAiClient(env.AI),
+    vectors: null as unknown as ServiceContext["vectors"], // set below, once ctx.db exists
     r2: env.R2_BUCKET,
-    ai: env.AI,
     env,
     user: overrides?.user as ServiceContext["user"],
     tenant: overrides?.tenant,
@@ -88,6 +93,57 @@ export function createServiceContext(
       }
 
       await queue.send(envelope);
+    },
+  };
+
+  const db = (overrides?.db ?? null) as DrizzleClient | null;
+  const getDb = (): DrizzleClient => {
+    if (!db) throw new MissingDatabaseError();
+    return db;
+  };
+  Object.defineProperty(context, "db", { enumerable: true, get: getDb });
+  context.vectors = createPgVectors(getDb, overrides?.tenant?.id ?? "default");
+  return context;
+}
+
+/** Thrown when a tool reads `ctx.db` in an app without a database. */
+export class MissingDatabaseError extends Error {
+  readonly code = "NO_DATABASE";
+  constructor() {
+    super(
+      "This tool uses ctx.db (or ctx.vectors), but the app has no database (DATABASE_URL isn't set). " +
+        "On Builduo a database is added automatically when your tools use ctx.db or ctx.vectors: deploy again. " +
+        "Locally, put DATABASE_URL in .dev.vars. If the tool shouldn't store data, remove the ctx.db call.",
+    );
+    this.name = "MissingDatabaseError";
+  }
+}
+
+/**
+ * Platform settings Builduo manages. They aren't secrets a tool should read: the framework uses
+ * them for ctx.db, ctx.notify, ctx.oomol and the gateway check.
+ */
+const RESERVED_ENV = /^(BUILDUO_|JWKS_|API_TOKEN_|OPEN_CONNECTOR_)|^(DATABASE_URL|WORKER_NAME)$/;
+
+export function createSecrets(env: Record<string, unknown>): Secrets {
+  const get = (name: string): string | undefined => {
+    if (RESERVED_ENV.test(name)) {
+      throw new Error(`ctx.secrets: ${name} is managed by Builduo and isn't readable from tools`);
+    }
+    const value = env[name];
+    return typeof value === "string" && value !== "" ? value : undefined;
+  };
+  return {
+    get,
+    require(name) {
+      const value = get(name);
+      if (value === undefined) {
+        throw new Error(
+          `The secret ${name} isn't set. Set it in the Builduo dashboard (project → Settings → Secrets) ` +
+            `or run \`buildee secrets set ${name}\`; locally, put it in .dev.vars.`,
+        );
+      }
+      return value;
     },
   };
 }

@@ -1,6 +1,15 @@
 {
   "name": "@buildee/framework",
   "version": "0.1.0",
+  "description": "Buildee: write MCP tools as tool() definitions and run them on Cloudflare Workers behind the Builduo gateway",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "cloudflare-workers",
+    "buildee",
+    "builduo"
+  ],
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -8,13 +17,35 @@
     ".": "./src/index.ts",
     "./cloudflare": "./src/cloudflare.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./cloudflare": {
+        "types": "./dist/cloudflare.d.ts",
+        "default": "./dist/cloudflare.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
   "files": [
-    "src"
+    "dist",
+    "!dist/**/*.test.*",
+    "README.md",
+    "LICENSE"
   ],
+  "sideEffects": false,
   "scripts": {
     "build:mcp-app": "vite build --config vite.mcp-app.config.ts && node scripts/bundle-mcp-app.mjs",
     "test": "vitest --run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "rm -rf dist && tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.3.0",
@@ -35,5 +66,8 @@
   },
   "peerDependencies": {
     "@cloudflare/workers-types": ">=4.0.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

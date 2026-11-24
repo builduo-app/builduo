@@ -40,7 +40,13 @@ function buildApp() {
           }
         : null,
       tenant: ctx.tenant ?? null,
-      hasDb: !!ctx.db,
+      hasDb: (() => {
+        try {
+          return !!ctx.db;
+        } catch {
+          return false;
+        }
+      })(),
     }),
   });
   return new AppBuilder().build({

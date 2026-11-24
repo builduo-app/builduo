@@ -262,6 +262,7 @@ export class AppBuilder {
               name: s.exposure.mcp!.name,
               description: s.exposure.mcp!.description,
               inputSchema,
+              ...(s.exposure.mcp!.scopes ? { scopes: s.exposure.mcp!.scopes } : {}),
             };
           }),
         }),

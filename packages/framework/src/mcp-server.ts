@@ -60,11 +60,14 @@ export class McpServerAdapter {
           meta.file = true;
         }
 
+        const structured = mcp.structuredOutput === true;
+
         server.registerTool(
           mcp.name,
           {
             description: mcp.description,
             inputSchema: service.inputSchema,
+            ...(structured ? { outputSchema: service.outputSchema } : {}),
             ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
           },
           async (args) => {
@@ -105,8 +108,11 @@ export class McpServerAdapter {
                     text: JSON.stringify(result),
                   },
                 ],
+                ...(structured ? { structuredContent: result as Record<string, unknown> } : {}),
               };
             } catch (err) {
+              // Logged so the error shows in the app's logs (dashboard, get_logs, buildee logs)
+              console.error(`[tool ${mcp.name}]`, err);
               const message =
                 err instanceof Error ? err.message : "An unexpected error occurred";
               return {

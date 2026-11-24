@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+dist/
+drizzle/
+.dev.vars
+.env
+.env.*
+.buildee/
+.DS_Store
+*.log

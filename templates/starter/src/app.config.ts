@@ -15,6 +15,7 @@
  */
 
 import type { ModuleConfig } from "@buildee/framework";
+import tools from "./tools.js";
 
 // ── Module Imports ──────────────────────────────────────────────────
 // Each module is imported here and listed in the modules array below.
@@ -44,7 +45,8 @@ const features = {
   externalApi: true,
 };
 
-const modules: ModuleConfig[] = [];
+// src/tools.ts (tool() definitions) comes first; modules are added after it.
+const modules: ModuleConfig[] = [tools];
 
 const config: AppConfig = {
   name: "buildee",
