@@ -14,10 +14,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 /** The directory holding packages/: v2-projects here, the repository root in the public repo. */
 const V2 = (() => {
-  let dir = path.dirname(new URL(import.meta.url).pathname);
+  let dir = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
   while (!fs.existsSync(path.join(dir, "packages", "framework", "package.json"))) {
     if (dir === path.dirname(dir)) throw new Error("audit.mjs: can't find packages/framework above this script");
     dir = path.dirname(dir);
@@ -142,11 +143,16 @@ function extraPatterns() {
   return lines.map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => new RegExp(l, "i"));
 }
 
+/** Binary files the public repository may carry (images, fonts); anything else binary is refused. */
+const BINARY_ALLOWED = /\.(png|jpe?g|gif|ico|webp|avif|woff2?|ttf|otf|eot|wasm)$/i;
+
 function checkPrivate(repo) {
   const patterns = extraPatterns();
   if (!patterns.length) return ["no private patterns given: set OSS_PRIVATE_PATTERNS_FILE"];
   const problems = [];
-  // Every version of every file in the history, plus commit metadata (messages, authors)
+  const report = (where, re, text) => problems.length < 200 && problems.push(`${where}: ${re} in: ${text.trim().slice(0, 160)}`);
+
+  // Every version of every text file in the history, plus commit metadata (messages, authors)
   const log = execFileSync("git", ["-C", repo, "log", "--all", "-p", "--format=commit %H%nAuthor: %an <%ae>%nCommitter: %cn <%ce>%n%B"], {
     encoding: "utf8",
     maxBuffer: 1024 * 1024 * 1024,
@@ -154,21 +160,48 @@ function checkPrivate(repo) {
   let commit = "";
   for (const line of log.split("\n")) {
     if (line.startsWith("commit ")) commit = line.slice(7, 19);
-    for (const re of patterns) {
-      if (re.test(line)) {
-        problems.push(`${commit}: ${re} in: ${line.trim().slice(0, 160)}`);
-        break;
-      }
-    }
-    if (problems.length >= 200) break;
+    const re = patterns.find((p) => p.test(line));
+    if (re) report(commit, re, line);
   }
-  console.log(`Searched the history of ${repo} for ${patterns.length} private patterns.`);
+
+  // Every blob, binary ones included (git log -p only says "Binary files differ" for those)
+  const objects = execFileSync("git", ["-C", repo, "rev-list", "--objects", "--all"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => [l.slice(0, 40), l.slice(41)]);
+  const types = execFileSync("git", ["-C", repo, "cat-file", "--batch-check=%(objectname) %(objecttype)"], {
+    input: objects.map(([id]) => id).join("\n") + "\n",
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const blobs = new Set(types.split("\n").filter((l) => l.endsWith(" blob")).map((l) => l.slice(0, 40)));
+  let binaries = 0;
+  for (const [id, file] of objects) {
+    if (!blobs.has(id)) continue;
+    const bytes = execFileSync("git", ["-C", repo, "cat-file", "blob", id], { maxBuffer: 256 * 1024 * 1024 });
+    if (!bytes.subarray(0, 8000).includes(0)) continue; // text: covered by the log above
+    binaries++;
+    if (!BINARY_ALLOWED.test(file)) report(`${file} (${id.slice(0, 12)})`, "binary file outside the allowlist", file);
+    const text = bytes.toString("latin1");
+    const re = patterns.find((p) => p.test(text));
+    if (re) report(`${file} (${id.slice(0, 12)})`, re, "binary content");
+  }
+  console.log(`Searched the history of ${repo} (text and ${binaries} binary file versions) for ${patterns.length} private patterns.`);
   return problems;
 }
 
 // ── Main ──────────────────────────────────────────────────────────
 
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+/** Whether this file is the script node was started with (symlinks, /private/var, spaces…). */
+function isMain() {
+  try {
+    return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   const [cmd, repo = "."] = process.argv.slice(2);
   const run = { licenses: () => checkLicenses(), env: () => checkEnv(path.resolve(repo)), private: () => checkPrivate(path.resolve(repo)) }[cmd];
   if (!run) {
