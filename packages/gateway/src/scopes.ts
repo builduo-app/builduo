@@ -13,7 +13,7 @@ export type ToolScopeMap = Record<string, string[]>;
  * resolve to something on Object.prototype.
  */
 export function requiredScopes(map: ToolScopeMap | null | undefined, tool: string): string[] {
-	if (!map || !Object.hasOwn(map, tool)) return [];
+	if (!map || !Object.prototype.hasOwnProperty.call(map, tool)) return [];
 	const required = map[tool];
 	return Array.isArray(required) ? required : [];
 }
