@@ -29,7 +29,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "sync": "node -e \"const fs=require('fs');fs.writeFileSync('src/contract.ts','// GENERATED from packages/framework/src/gateway-contract.ts by `pnpm run sync`. Do not edit:\\n// the framework\\'s test fails when this copy drifts.\\n'+fs.readFileSync('../framework/src/gateway-contract.ts','utf8'))\"",
+    "sync": "node sync-contract.mjs",
     "build": "tsc -p tsconfig.json",
     "prepack": "rm -rf dist && tsc -p tsconfig.json",
     "prepare": "tsc -p tsconfig.json"
