@@ -63,7 +63,9 @@ test("first deploy: picks the permanent slug, creates the project, uploads, prin
 
   const uploaded = ctx.fake.data.upload.tree.map((f) => f.path).sort();
   assert.deepEqual(uploaded, ["package.json", "src/tools.ts", "wrangler.jsonc"]);
-  assert.deepEqual(ctx.fake.data.upload.bundle.map((f) => f.path), ["index.js"]);
+  // The worker is built by Builduo from the checked files: no bundle is uploaded
+  assert.equal(ctx.fake.data.upload.bundle, null);
+  assert.match(res.stdout, /Checking that the worker builds/);
   assert.equal(ctx.fake.data.upload.baseRevisionId, null);
 
   assert.match(res.stdout, /Deploying/);

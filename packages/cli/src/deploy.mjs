@@ -2,9 +2,10 @@
  * buildee deploy: ship this folder to Builduo.
  *
  * First deploy: picks the app's slug (its permanent URL, D9: never renamed) and creates the
- * project. Every deploy: builds the worker here (`wrangler deploy --dry-run`), uploads it with the
- * project files, and Builduo runs the same checks as its own agent (stub scan, typecheck,
- * missing secrets) before deploying. Refused when the project changed since your last pull (D27).
+ * project. Every deploy: checks that the worker builds here (`wrangler deploy --dry-run`, to fail
+ * fast), uploads the project files, and Builduo runs the same checks as its own agent (stub scan,
+ * typecheck, missing secrets), then builds and deploys the worker from those checked files.
+ * Refused when the project changed since your last pull (D27).
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -47,11 +48,14 @@ function wranglerCommand(dir) {
   return { cmd: process.platform === "win32" ? "npx.cmd" : "npx", args: ["--yes", "wrangler"] };
 }
 
-/** Build the worker the way Builduo would, here: wrangler's dry run writes the upload modules. */
-function buildBundle(dir, log) {
+/**
+ * Build the worker here first, so a broken build fails in seconds instead of after the upload.
+ * Only a check: Builduo builds the deployed worker itself from the files it checked.
+ */
+function checkBuild(dir, log) {
   const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-bundle-"));
   const { cmd, args } = wranglerCommand(dir);
-  log("Building the worker…");
+  log("Checking that the worker builds…");
   const r = spawnSync(cmd, [...args, "deploy", "--dry-run", "--outdir", outdir], { cwd: dir, encoding: "utf8" });
   if (r.status !== 0) {
     fs.rmSync(outdir, { recursive: true, force: true });
@@ -136,10 +140,9 @@ export async function deploy(dir, flags = {}, log = console.log) {
   const api = client(url);
   if (!link?.projectId) link = await createProject(api, url, dir, flags, log);
 
-  const bundle = buildBundle(dir, log);
+  checkBuild(dir, log);
   const form = new FormData();
   form.append("tree", new Blob([createTarGz(files)], { type: "application/gzip" }), "tree.tar.gz");
-  form.append("bundle", new Blob([createTarGz(bundle)], { type: "application/gzip" }), "bundle.tar.gz");
   if (link.revisionId) form.append("baseRevisionId", link.revisionId);
   if (flags.message) form.append("message", String(flags.message));
 

@@ -120,7 +120,7 @@ export async function startFakeBuilduo(state = {}) {
         if (current && body.baseRevisionId !== current) {
           return send(409, { code: "STALE_REVISION", message: "The project changed since your last pull. Run `buildee pull`, merge, then deploy again." });
         }
-        data.upload = { tree: readTarGz(body.tree), bundle: readTarGz(body.bundle), baseRevisionId: body.baseRevisionId ?? null, message: body.message };
+        data.upload = { tree: readTarGz(body.tree), bundle: body.bundle ? readTarGz(body.bundle) : null, baseRevisionId: body.baseRevisionId ?? null, message: body.message };
         data.deployPolls = 0;
         return send(200, { deployId: "d1", status: "checking", step: "Checking the code (stubs, typecheck)" });
       }
