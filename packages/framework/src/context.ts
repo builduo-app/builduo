@@ -50,9 +50,12 @@ export function createServiceContext(
 ): ServiceContext {
   const connected = overrides?.builduoConnected ?? isBuilduoConnected(env);
   const platform = platformOf(env);
-  // The project's connected accounts (D29), from worker secrets; independent of the caller.
+  // The project's connected accounts (D29), from worker secrets. Services the editors set to
+  // "each user's own account" (6.5) act as the caller's linked account instead.
   // Only when connected to Builduo: a self-hosted app never calls OpenConnector on its own.
-  const oomol = connected ? createIntegrationsClient(env as unknown as IntegrationsEnv) : undefined;
+  const oomol = connected
+    ? createIntegrationsClient(env as unknown as IntegrationsEnv, overrides?.user as { id?: string } | undefined)
+    : undefined;
 
   const context: ServiceContext = {
     db: null as unknown as DrizzleClient, // replaced by the getter below

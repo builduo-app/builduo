@@ -139,8 +139,8 @@ export { isBuilduoConnected, platformOf, BUILDUO_CONNECTED_ENV, PLATFORM_ENV_KEY
 export type { BuildeePlatform } from "./platform.js";
 
 // Integrations (OpenConnector client for external services)
-export { createIntegrationsClient } from "./integrations.js";
-export type { IntegrationsEnv, IntegrationsClient } from "./integrations.js";
+export { createIntegrationsClient, userConnectionName, ACCOUNT_NOT_LINKED, parseAccountsConfig } from "./integrations.js";
+export type { IntegrationsEnv, IntegrationsClient, AccountMode, AccountsConfig } from "./integrations.js";
 
 // ── Helper Functions ────────────────────────────────────────────────
 
