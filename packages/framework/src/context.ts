@@ -1,6 +1,7 @@
 import type { Secrets, ServiceContext } from "./types.js";
 import type { DrizzleClient } from "./database.js";
-import { createIntegrationsClient, type IntegrationsEnv } from "./integrations.js";
+import { createConnectionsFromEnv, createIntegrationsClient, type IntegrationsEnv } from "./integrations.js";
+import { createConnections } from "./connections.js";
 import { gatewaySecrets } from "./gateway-auth.js";
 import { signJob } from "./gateway-contract.js";
 import { createNotifier, NotifyError, type Notify } from "./notify.js";
@@ -56,6 +57,13 @@ export function createServiceContext(
   const oomol = connected
     ? createIntegrationsClient(env as unknown as IntegrationsEnv, overrides?.user as { id?: string } | undefined)
     : undefined;
+  // The same accounts behind the broker-neutral interface (D36); a self-hosted app can plug in
+  // its own backend through the platform hook
+  const connections = connected
+    ? createConnectionsFromEnv(env as unknown as IntegrationsEnv, overrides?.user as { id?: string } | undefined)
+    : platform.connections
+      ? createConnections(platform.connections)
+      : undefined;
 
   const context: ServiceContext = {
     db: null as unknown as DrizzleClient, // replaced by the getter below
@@ -69,6 +77,7 @@ export function createServiceContext(
     tenant: overrides?.tenant,
     request: overrides?.request,
     oomol,
+    connections,
     notify: connected
       ? createNotifier(env as unknown as Record<string, unknown>)
       : (platform.notify ?? notConnectedNotify),

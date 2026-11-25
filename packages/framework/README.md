@@ -18,7 +18,7 @@ export default defineTools([
 ```
 
 Start a project with `npm create buildee-app@latest`; the project's `AGENTS.md` is the full guide
-(`ctx.user`, `ctx.db`, `ctx.secrets`, `ctx.notify`, `ctx.storage`, `ctx.ai`, `ctx.oomol`, UI,
+(`ctx.user`, `ctx.db`, `ctx.secrets`, `ctx.notify`, `ctx.storage`, `ctx.ai`, `ctx.connections`, UI,
 modules).
 
 Status: 0.x. The API may change between minor versions.

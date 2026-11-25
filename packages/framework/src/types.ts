@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
 import type { IntegrationsClient } from "./integrations.js";
+import type { Connections } from "./connections.js";
 import type { AiClient, Storage, Vectors } from "./building-blocks.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
@@ -112,6 +113,16 @@ export interface ServiceContext {
    * Undefined when the project has no connected accounts.
    */
   oomol?: IntegrationsClient;
+  /**
+   * Call a connected service's own API through an account connected to this app, without its
+   * credentials: `ctx.connections.service("github").get("/user/repos")`. Paths are the
+   * provider's API paths. Which account a call uses (the project's, or the caller's own) is set
+   * by the app's editors; a call throws ConnectionError (code `account_not_linked` with a
+   * `linkUrl`, `not_connected`, `reconnect_needed`, `rate_limited`, `invalid_request`,
+   * `unavailable`) when the broker can't make it, and returns the provider's answer otherwise.
+   * Prefer this over `ctx.oomol`. Undefined when the app has no connected accounts.
+   */
+  connections?: Connections;
   /**
    * Notify a person who uses this app through Builduo (no mail or Slack credentials needed).
    * Pass `ctx.user` (in a scheduled run that is the person who scheduled it) and a message:
