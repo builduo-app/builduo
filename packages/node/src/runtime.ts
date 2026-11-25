@@ -3,7 +3,15 @@
  * Node building blocks behind ctx (D34, plan 4.6). The app is unchanged: the same gateway header
  * contract in front (the open-source gateway, or any proxy that signs it), the same tools.
  */
-import { createPgVectors, PLATFORM_ENV_KEY, type AiClient, type BuildeePlatform, type Notify, type Storage } from '@buildee/framework';
+import {
+	createPgVectors,
+	PLATFORM_ENV_KEY,
+	type AiClient,
+	type BuildeePlatform,
+	type ConnectionsBackend,
+	type Notify,
+	type Storage,
+} from '@buildee/framework';
 import { createAiClient, unconfiguredAi, type AiOptions } from './ai.js';
 import { openDatabase, type OpenDatabase } from './database.js';
 import { createDiskStorage, createS3Storage, type S3Options } from './storage.js';
@@ -29,6 +37,8 @@ export interface NodeAppOptions {
 	vectors?: 'pgvector' | 'memory';
 	/** ctx.notify for a self-hosted app (it isn't connected to Builduo). */
 	notify?: Notify;
+	/** ctx.connections: the credential broker connected services are called through (any backend). */
+	connections?: ConnectionsBackend;
 	/** Attempts per job before it is dropped (default 3). */
 	jobAttempts?: number;
 	/** Called when a job fails for good. */
@@ -115,6 +125,7 @@ export async function createNodeApp(worker: WorkerEntry, options: NodeAppOptions
 			track(new Promise((resolve) => setImmediate(resolve)).then(() => runJob(queue, payload)));
 		},
 		...(options.notify ? { notify: options.notify } : {}),
+		...(options.connections ? { connections: options.connections } : {}),
 	};
 
 	const env: Record<string, unknown> = { ...options.env, [PLATFORM_ENV_KEY]: platform };

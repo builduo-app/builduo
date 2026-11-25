@@ -19,6 +19,7 @@
 import type { AiClient, Storage, Vectors } from "./building-blocks.js";
 import type { DrizzleClient } from "./database.js";
 import type { Notify } from "./notify.js";
+import type { ConnectionsBackend } from "./connections.js";
 
 /** The env var Builduo sets on the apps it hosts. */
 export const BUILDUO_CONNECTED_ENV = "BUILDUO_CONNECTED";
@@ -49,6 +50,11 @@ export interface BuildeePlatform {
   enqueue?: (queueName: string, payload: unknown) => Promise<void>;
   /** ctx.notify when the app isn't connected to Builduo. */
   notify?: Notify;
+  /**
+   * ctx.connections when the app isn't connected to Builduo: any credential broker (your own
+   * OpenConnector through `openConnectorBackend`, or your own code) behind the same interface.
+   */
+  connections?: ConnectionsBackend;
 }
 
 export function platformOf(env: unknown): BuildeePlatform {

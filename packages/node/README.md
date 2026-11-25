@@ -60,7 +60,8 @@ stack), plus `runScheduled(cron)` to run cron handlers from your own scheduler.
 
 - `ctx.notify` sends email through Builduo; self-hosted, pass `notify` to `createNodeApp`
   or send mail from your tool with your own provider.
-- `ctx.oomol` (OpenConnector) is only built when the app is connected to Builduo; self-hosted
-  it is undefined. See the repository README on OpenConnector for the alternatives.
+- `ctx.connections` uses the `connections` backend you pass to `createNodeApp` (any credential
+  broker, for example your own OpenConnector through `openConnectorBackend`); without one it is
+  undefined. `ctx.oomol` is only built when the app is connected to Builduo.
 
 License: Apache-2.0

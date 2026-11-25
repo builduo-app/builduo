@@ -36,7 +36,14 @@
  * Optional: OPEN_CONNECTOR_ACCOUNTS (above).
  */
 
-import { OpenConnector } from "@oomol-lab/connector";
+import { ConnectorError, OpenConnector } from "@oomol-lab/connector";
+import {
+  ConnectionError,
+  createConnections,
+  type ConnectionErrorCode,
+  type Connections,
+  type ConnectionsBackend,
+} from "./connections.js";
 
 export interface IntegrationsEnv {
   OPEN_CONNECTOR_URL?: string;
@@ -192,4 +199,78 @@ export function createIntegrationsClient(
   };
 
   return new OpenConnector({ baseUrl, runtimeToken, connectionName, fetch: routed });
+}
+
+// ── ctx.connections over OpenConnector (D36) ─────────────────────────────────────────────────
+
+/** OpenConnector error codes → the broker-neutral ConnectionError codes. */
+const CODE_MAP: Record<string, ConnectionErrorCode> = {
+  [ACCOUNT_NOT_LINKED]: "account_not_linked",
+  no_connection: "not_connected",
+  connection_not_found: "not_connected",
+  connected_account_not_found: "not_connected",
+  app_not_found: "not_connected",
+  app_not_ready: "not_connected",
+  unknown_service: "not_connected",
+  action_not_allowed: "not_connected",
+  unauthorized: "not_connected",
+  credential_expired: "reconnect_needed",
+  oauth_token_expired: "reconnect_needed",
+  oauth_refresh_unavailable: "reconnect_needed",
+  authorization_failed: "reconnect_needed",
+  scope_missing: "reconnect_needed",
+  rate_limited: "rate_limited",
+  invalid_input: "invalid_request",
+  invalid_request_payload: "invalid_request",
+  proxy_not_supported: "invalid_request",
+};
+
+/**
+ * The OpenConnector implementation of the connections seam: each request goes through the
+ * runtime's passthrough proxy (`POST /v1/proxy/<service>`) with the provider's own API path, so
+ * tool code never depends on OpenConnector's action catalog. Account routing (the project's
+ * account or the caller's own, 6.5) happens in the client's fetch, as for `ctx.oomol`.
+ */
+export function openConnectorBackend(client: IntegrationsClient, options: { linkUrl?: string } = {}): ConnectionsBackend {
+  return {
+    async request(service, req) {
+      const query: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(req.query ?? {})) if (value !== undefined) query[key] = value;
+      try {
+        const res = await client.proxy<unknown>(service as never, {
+          endpoint: req.path,
+          method: req.method ?? "GET",
+          ...(Object.keys(query).length ? { query } : {}),
+          ...(req.headers ? { headers: req.headers } : {}),
+          ...(req.body !== undefined ? { body: req.body } : {}),
+        });
+        return {
+          status: res.status,
+          ok: res.status >= 200 && res.status < 300,
+          headers: res.headers ?? {},
+          data: res.data,
+          ...(res.bodyEncoding === "base64" ? { binary: true } : {}),
+        };
+      } catch (err) {
+        if (!(err instanceof ConnectorError)) {
+          throw new ConnectionError(`${service} could not be reached.`, { code: "unavailable", service });
+        }
+        const code = CODE_MAP[err.code] ?? "unavailable";
+        throw new ConnectionError(err.message, {
+          code,
+          service,
+          status: err.status || 502,
+          ...(code === "account_not_linked" && options.linkUrl ? { linkUrl: options.linkUrl } : {}),
+        });
+      }
+    },
+  };
+}
+
+/** ctx.connections from the worker's OpenConnector secrets, or undefined (same rule as ctx.oomol). */
+export function createConnectionsFromEnv(env: IntegrationsEnv, caller?: { id?: string } | null): Connections | undefined {
+  const client = createIntegrationsClient(env, caller);
+  if (!client) return undefined;
+  const linkUrl = parseAccountsConfig(env.OPEN_CONNECTOR_ACCOUNTS)?.linkUrl;
+  return createConnections(openConnectorBackend(client, linkUrl ? { linkUrl } : {}));
 }

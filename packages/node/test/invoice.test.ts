@@ -50,7 +50,7 @@ for (const [label, url] of databases) {
 				database: url,
 				env: { BUILDUO_GATEWAY_SECRET: SECRET },
 				notify: async (user, message) => {
-					emails.push({ to: typeof user === 'string' ? user : user.id, text: typeof message === 'string' ? message : message.text });
+					emails.push({ to: typeof user === 'string' ? user : 'id' in user ? user.id : `#${user.channel}`, text: typeof message === 'string' ? message : message.text });
 					return { id: `mail-${emails.length}`, status: 'sent' };
 				},
 			});
