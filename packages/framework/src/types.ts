@@ -106,15 +106,20 @@ export interface ServiceContext {
   request?: Request;
   /**
    * OpenConnector client for the accounts connected to this project in Builduo (D29). Tools act
-   * through the owner's connected accounts whoever calls them. Undefined when the project has
-   * no connected accounts.
+   * through the project's connected accounts whoever calls them, except for services the
+   * project's editors set to "each user's own account": those act as the caller's own linked
+   * account (a call fails with code `account_not_linked` and a link URL when they have none).
+   * Undefined when the project has no connected accounts.
    */
   oomol?: IntegrationsClient;
   /**
-   * Email a person who uses this app, from Builduo's mail sender (no mail credentials needed).
+   * Notify a person who uses this app through Builduo (no mail or Slack credentials needed).
    * Pass `ctx.user` (in a scheduled run that is the person who scheduled it) and a message:
-   * `await ctx.notify(ctx.user, "2 invoices are overdue")`. Rate-limited per app; throws
-   * NotifyError when Builduo refuses (unknown person, no longer allowed, limit reached).
+   * `await ctx.notify(ctx.user, "2 invoices are overdue")`. It goes by email, or by Slack when
+   * the person chose Slack. Pass `{ channel: "ops" }` instead of a person to post to a team
+   * channel the project's editors set up in Builduo (a Slack channel or a webhook).
+   * Rate-limited per app; throws NotifyError when Builduo refuses (unknown person or channel,
+   * no longer allowed, limit reached).
    */
   notify: Notify;
   waitUntil: (promise: Promise<unknown>) => void;

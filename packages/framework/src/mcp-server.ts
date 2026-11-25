@@ -1,4 +1,5 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { ACCOUNT_NOT_LINKED } from "./integrations.js";
 import type { McpHttpHandler, McpServerFactory } from "@modelcontextprotocol/server";
 import type { Context } from "hono";
 import type { ModuleRegistry } from "./registry.js";
@@ -136,7 +137,9 @@ export class McpServerAdapter {
                   {
                     type: "text" as const,
                     text: JSON.stringify({
-                      error: "EXECUTION_ERROR",
+                      // The caller must link their own account first (6.5); the message says where
+                      error:
+                        (err as { code?: unknown })?.code === ACCOUNT_NOT_LINKED ? "ACCOUNT_NOT_LINKED" : "EXECUTION_ERROR",
                       message,
                     }),
                   },

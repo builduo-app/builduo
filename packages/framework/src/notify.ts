@@ -1,8 +1,13 @@
 /**
- * ctx.notify (D13): email someone using this app from Builduo's own mail sender, so the app needs
- * no mail credentials. The person is identified by their pairwise id in this app (`ctx.user.id`,
- * or the id a scheduled run received); Builduo maps it to their email, checks they may still use
- * the app, rate-limits per app and logs the notification.
+ * ctx.notify (D13): notify someone using this app through Builduo, so the app needs no mail or
+ * Slack credentials. The person is identified by their pairwise id in this app (`ctx.user.id`,
+ * or the id a scheduled run received); Builduo maps it to them, checks they may still use the
+ * app, delivers by email or by Slack (each person chooses; email is the default), rate-limits
+ * per app and logs the notification.
+ *
+ * A team destination instead of a person (6.4): `ctx.notify({ channel: "ops" }, message)` posts
+ * to the channel the project's editors set up in Builduo under that name: a Slack channel
+ * (through the project's Slack connection in OpenConnector) or a webhook.
  *
  * The request is signed with the app's gateway secret (the same HMAC as jobs and identity
  * headers), so Builduo knows which app sent it.
@@ -37,14 +42,19 @@ export async function signAppRequest(
 }
 
 
-/** Who to notify: the caller (`ctx.user`) or a pairwise user id. */
-export type NotifyRecipient = string | { id: string };
+/**
+ * Who to notify: the caller (`ctx.user`), a pairwise user id, or `{ channel }`, a team channel
+ * named in Builduo (project → Settings → Notifications).
+ */
+export type NotifyRecipient = string | { id: string } | { channel: string };
 /** A plain message, or a subject and text. */
 export type NotifyMessage = string | { subject?: string; text: string };
 
 export interface NotifyResult {
   id: string;
   status: "sent";
+  /** How it was delivered. */
+  via?: "email" | "slack" | "webhook";
 }
 
 export class NotifyError extends Error {
@@ -77,8 +87,11 @@ export function builduoOrigin(env: Record<string, unknown>): string | null {
 
 export function createNotifier(env: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Notify {
   return async (user, message) => {
-    const to = typeof user === "string" ? user : user?.id;
-    if (!to) throw new NotifyError("ctx.notify needs a user: pass ctx.user (or a user id)", 400, "NO_RECIPIENT");
+    const channel = user && typeof user === "object" && "channel" in user ? user.channel : undefined;
+    const to = typeof user === "string" ? user : user && typeof user === "object" && "id" in user ? user.id : undefined;
+    if (!to && !channel) {
+      throw new NotifyError("ctx.notify needs a user (pass ctx.user or a user id) or { channel: \"name\" }", 400, "NO_RECIPIENT");
+    }
     const { subject, text } = typeof message === "string" ? { subject: undefined, text: message } : message;
     if (!text) throw new NotifyError("ctx.notify needs a message", 400, "EMPTY_MESSAGE");
 
@@ -95,7 +108,7 @@ export function createNotifier(env: Record<string, unknown>, fetchImpl: typeof f
 
     // A fresh id per request: Builduo refuses one it has already seen, so a captured request
     // can't be replayed within the signature window
-    const body = JSON.stringify({ to, subject, text, requestId: crypto.randomUUID() });
+    const body = JSON.stringify({ ...(channel ? { channel } : { to }), subject, text, requestId: crypto.randomUUID() });
     const signature = await signAppRequest(secret, { worker, method: "POST", path: NOTIFY_PATH, body });
     const res = await fetchImpl(`${origin}${NOTIFY_PATH}`, {
       method: "POST",
@@ -120,6 +133,7 @@ export function createNotifier(env: Record<string, unknown>, fetchImpl: typeof f
         typeof payload.code === "string" ? payload.code : "FAILED",
       );
     }
-    return { id: String(payload.id ?? ""), status: "sent" };
+    const via = payload.via === "email" || payload.via === "slack" || payload.via === "webhook" ? payload.via : undefined;
+    return { id: String(payload.id ?? ""), status: "sent", ...(via ? { via } : {}) };
   };
 }
