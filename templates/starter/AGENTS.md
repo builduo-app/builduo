@@ -86,11 +86,11 @@ secret the tools read in `secrets` (see Secrets).
 | `ctx.tenant` | `{ id }`: the data scope (for now, the app itself). |
 | `ctx.db` | Drizzle client for the app's Postgres database. If the app has none, reading it throws an error that says how to get one. |
 | `ctx.secrets` | `get(name)` → value or `undefined`; `require(name)` → value, or throws saying where to set it. |
-| `ctx.notify(user, message)` | Emails a person who uses this app from Builduo's sender. No mail setup needed. |
+| `ctx.notify(user, message)` | Notifies a person who uses this app through Builduo: by email, or on Slack if they chose it. `ctx.notify({ channel: "ops" }, message)` posts to a team channel (Slack or webhook) set up in Builduo. No mail or Slack setup in code. |
 | `ctx.storage` | Files: `put(key, body, { contentType })`, `get(key)` → `{ text(), arrayBuffer(), body, size } \| null`, `list({ prefix })`, `delete(key)`. |
 | `ctx.ai` | Models: `generate({ prompt, system?, messages?, model? })` → `{ text }`; `embed(texts)` → `number[][]`. |
 | `ctx.vectors` | Vector search in the app's database: `upsert([{ id, vector, metadata }])`, `query(vector, { topK, filter })` → `[{ id, score, metadata }]`, `delete(ids)`. Scoped to the tenant by default. |
-| `ctx.oomol` | Client for third-party accounts the app's owner connected (Gmail, Notion, Slack…). `undefined` until one is connected. |
+| `ctx.oomol` | Client for third-party accounts connected in Builduo (Gmail, Notion, Slack…): the project's, or the caller's own for services set to "each user's own account". `undefined` until one is connected. |
 | `ctx.enqueue(queue, payload)` | Hand work to a queue-exposed service (for long jobs; see Modules). |
 | `ctx.waitUntil(promise)` | Keep work running after the response is sent. |
 
@@ -149,15 +149,21 @@ The owner sets values in the Builduo dashboard (project → Settings → Secrets
 `buildee secrets set STRIPE_KEY`. Builduo refuses to deploy while a declared secret is missing and
 says which. Locally, put values in `.dev.vars` (never committed).
 
-## Email: `ctx.notify`
+## Notifications: `ctx.notify`
 
 ```ts
 await ctx.notify(ctx.user!, "2 invoices are overdue");
 await ctx.notify(ctx.user!, { subject: "Overdue invoices", text: lines.join("\n") });
+await ctx.notify({ channel: "ops" }, "Nightly import finished: 42 rows");
 ```
 
-- Sends from Builduo; rate-limited per app. Throws `NotifyError` (with `status` and `code`) when
-  Builduo refuses: unknown person, no longer allowed to use the app, or limit reached.
+- A person gets it by email, or on Slack if they chose Slack on their page for the app (email is
+  the default and the fallback). The result's `via` says which.
+- `{ channel: "name" }` posts to a team channel the project's editors added in Builduo (Settings →
+  Notifications): a Slack channel or a webhook. Use the names the owner gives you; an unknown
+  name throws `NotifyError` with code `UNKNOWN_CHANNEL`.
+- Rate-limited per app, person and channel. Throws `NotifyError` (with `status` and `code`) when
+  Builduo refuses: unknown person or channel, no longer allowed to use the app, or limit reached.
 - **Never swallow a failure silently.** If the email is a side effect the tool can live without,
   catch the error, log it with `console.error` (it shows in the app's logs) and say in the
   result that the email wasn't sent and why:
@@ -180,8 +186,10 @@ as the person who scheduled it, so `ctx.user` is who to email.
 
 ## Connected accounts: `ctx.oomol`
 
-Third-party APIs go through the accounts the app's owner connected in Builduo (Settings →
-Connected accounts). Every caller acts through those same accounts.
+Third-party APIs go through the accounts connected in Builduo (Settings → Connected accounts).
+By default every caller acts through the project's accounts. For a service the editors set to
+"each user's own account", the same call acts as the **caller's** linked account instead (in a
+scheduled run, the person who scheduled it). Your code doesn't change.
 
 ```ts
 if (!ctx.oomol) throw new Error("Connect a Gmail account to this app in Builduo first");
@@ -189,6 +197,8 @@ const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
 ```
 
 Calls are `ctx.oomol.<service>.<action>(input)`. Never construct a client or pass an account id.
+A caller who hasn't linked their own account gets an error with code `account_not_linked` whose
+message has the link; let it reach the caller (the tool result then says `ACCOUNT_NOT_LINKED`).
 
 ## Files, models and vector search
 
