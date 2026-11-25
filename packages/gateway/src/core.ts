@@ -82,10 +82,47 @@ export interface GatewayOptions<App extends GatewayApp = GatewayApp> {
 	 * (or no hook) trusts the token's scopes as they are.
 	 */
 	currentScopes?(app: App, claims: AccessClaims): readonly string[] | null | undefined;
+	/**
+	 * Refuse the app's tool calls for now (a usage limit reached, a paused app): tools/call
+	 * messages get a tool error carrying `code` and `message`, written for the AI client to pass
+	 * on, and never reach the app. tools/list and every other method still go through. Null lets
+	 * calls through.
+	 */
+	blockToolCalls?(app: App, claims: AccessClaims): ToolCallBlock | null | undefined;
 	/** Called after a forwarded MCP request that contained tools/call messages. */
 	onToolCalls?(event: ToolCallsEvent<App>): Promise<void>;
 	/** Shown in the 401 body. */
 	tokenDescription?: string;
+}
+
+/** Why tool calls are refused, as `blockToolCalls` reports it. */
+export interface ToolCallBlock {
+	/** A stable code, e.g. USAGE_LIMIT_REACHED. */
+	code: string;
+	/** What happened and how to fix it, in words a person reads. */
+	message: string;
+}
+
+/**
+ * The reply to a request carrying tools/call while calls are blocked: each tools/call gets a tool
+ * error (`isError`, the text an MCP client shows its model); any other request in the same batch
+ * gets a JSON-RPC error asking to send it on its own. Notifications get nothing.
+ */
+export function blockedReply(parsed: unknown, block: ToolCallBlock): Response {
+	const text = `${block.code}: ${block.message}`;
+	const answer = (m: { method?: unknown; id?: unknown }) =>
+		m.method === 'tools/call'
+			? {
+					jsonrpc: '2.0',
+					id: m.id,
+					result: { content: [{ type: 'text', text }], structuredContent: { error: block.code, message: block.message }, isError: true },
+				}
+			: { jsonrpc: '2.0', id: m.id, error: { code: -32600, message: `Send this request without tools/call: ${text}` } };
+	if (!Array.isArray(parsed)) return json(200, answer(parsed as { method?: unknown; id?: unknown }));
+	const replies = rpcMessages(parsed)
+		.filter((m) => m.id !== undefined && m.id !== null)
+		.map(answer);
+	return json(200, replies);
 }
 
 export interface WaitUntil {
@@ -219,19 +256,24 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 		const enforce = hasToolScopes(map);
 		const held = heldScopes(scopesOf(claims), options.currentScopes?.(app, claims), options.scope);
 
+		const block = options.blockToolCalls?.(app, claims) ?? null;
+
 		let parsed: unknown = undefined;
-		if (body && request.method === 'POST' && (enforce || options.onToolCalls)) {
+		if (body && request.method === 'POST' && (enforce || block || options.onToolCalls)) {
 			try {
 				parsed = JSON.parse(new TextDecoder().decode(body));
 			} catch {
-				// With tool scopes the gateway must see every call: a body it can't read isn't forwarded
-				if (enforce) {
+				// With tool scopes or a block the gateway must see every call: a body it can't read isn't forwarded
+				if (enforce || block) {
 					return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: the request body is not JSON' } });
 				}
 				parsed = undefined;
 			}
 		}
 		const messages = parsed === undefined ? [] : rpcMessages(parsed);
+
+		// Blocked: tool calls are answered here and never reach the app (nor the call records)
+		if (block && messages.some((m) => m.method === 'tools/call')) return blockedReply(parsed, block);
 
 		// Per-tool scopes: refuse before the app sees the call. One forbidden call refuses a batch.
 		if (enforce) {

@@ -5,8 +5,8 @@
  *   - `createGateway`: the same logic with hooks, to build your own deployment (several apps,
  *     custom routing, rate limits, tool-call storage).
  */
-export { createGateway, identityFrom, json, AppUnavailableError, PRM_PATH } from './core.js';
-export type { GatewayApp, GatewayOptions, ToolCallsEvent, WaitUntil } from './core.js';
+export { createGateway, identityFrom, json, AppUnavailableError, PRM_PATH, blockedReply } from './core.js';
+export type { GatewayApp, GatewayOptions, ToolCallsEvent, ToolCallBlock, WaitUntil } from './core.js';
 export {
 	verifyAccessToken,
 	scopesOf,
