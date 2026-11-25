@@ -90,7 +90,7 @@ secret the tools read in `secrets` (see Secrets).
 | `ctx.storage` | Files: `put(key, body, { contentType })`, `get(key)` → `{ text(), arrayBuffer(), body, size } \| null`, `list({ prefix })`, `delete(key)`. |
 | `ctx.ai` | Models: `generate({ prompt, system?, messages?, model? })` → `{ text }`; `embed(texts)` → `number[][]`. |
 | `ctx.vectors` | Vector search in the app's database: `upsert([{ id, vector, metadata }])`, `query(vector, { topK, filter })` → `[{ id, score, metadata }]`, `delete(ids)`. Scoped to the tenant by default. |
-| `ctx.oomol` | Client for third-party accounts connected in Builduo (Gmail, Notion, Slack…): the project's, or the caller's own for services set to "each user's own account". `undefined` until one is connected. |
+| `ctx.connections` | Calls a connected service's own API (GitHub, Notion, Slack…) through an account connected in Builduo: the project's, or the caller's own for services set to "each user's own account". `undefined` until one is connected. (`ctx.oomol`, the older action-catalog client, still works; don't use it in new code.) |
 | `ctx.enqueue(queue, payload)` | Hand work to a queue-exposed service (for long jobs; see Modules). |
 | `ctx.waitUntil(promise)` | Keep work running after the response is sent. |
 
@@ -184,21 +184,34 @@ return { overdue, emailed, ...(emailError ? { emailError } : {}) };
 Scheduled runs (people schedule a tool from Claude with Builduo's `schedule_tool`) call the tool
 as the person who scheduled it, so `ctx.user` is who to email.
 
-## Connected accounts: `ctx.oomol`
+## Connected accounts: `ctx.connections`
 
 Third-party APIs go through the accounts connected in Builduo (Settings → Connected accounts).
 By default every caller acts through the project's accounts. For a service the editors set to
 "each user's own account", the same call acts as the **caller's** linked account instead (in a
 scheduled run, the person who scheduled it). Your code doesn't change.
 
+Call the service's **own HTTP API**, with the paths from its API documentation:
+
 ```ts
-if (!ctx.oomol) throw new Error("Connect a Gmail account to this app in Builduo first");
-const threads = await ctx.oomol.gmail.search_threads({ query: input.query });
+if (!ctx.connections) throw new Error("Connect a GitHub account to this app in Builduo first");
+const github = ctx.connections.service("github");
+const res = await github.get<{ name: string }[]>("/user/repos", { per_page: 50 });
+if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+await ctx.connections.service("slack").post("/chat.postMessage", { channel: "C123", text: "Done" });
 ```
 
-Calls are `ctx.oomol.<service>.<action>(input)`. Never construct a client or pass an account id.
-A caller who hasn't linked their own account gets an error with code `account_not_linked` whose
-message has the link; let it reach the caller (the tool result then says `ACCOUNT_NOT_LINKED`).
+- Paths start with `/` and are relative to the service's API (never a full URL); `get`, `post`,
+  `put`, `patch`, `delete`, or `request(service, { method, path, query, headers, body })`.
+- A provider error comes back as `res.status` / `res.ok` / `res.data`; it isn't thrown.
+- Never construct a client, read a credential or pass an account id.
+- When the connection itself fails, the call throws `ConnectionError` with a `code`:
+  `account_not_linked` (the caller must link their own account: the message and `linkUrl` say
+  where; let it reach the caller, the tool result then says `ACCOUNT_NOT_LINKED`),
+  `not_connected`, `reconnect_needed`, `rate_limited`, `invalid_request` or `unavailable`.
+
+`ctx.oomol` (`ctx.oomol.<service>.<action>(input)`) is the older client tied to one connector's
+action catalog. Existing code keeps working; write new code with `ctx.connections`.
 
 ## Files, models and vector search
 
