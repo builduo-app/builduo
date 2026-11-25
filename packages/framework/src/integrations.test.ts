@@ -220,6 +220,28 @@ describe("ctx.oomol with per-user accounts", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("fails loudly when the link check itself fails, instead of guessing", async () => {
+    for (const status of [500, 401]) {
+      clearLinkCache();
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes("/v1/apps/services/")) return new Response("down", { status });
+        return Response.json({ success: true, data: { ok: true } });
+      });
+      // prefer_user must not silently fall back to the project's account on an outage either
+      for (const action of ["github.get_user", "notion.search"]) {
+        const err = await ctxFor({ id: ALICE }).oomol!.execute(action as any, {} as any).catch((e) => e);
+        expect(err).toBeInstanceOf(Error);
+        expect(String(err.message)).toMatch(/Network request failed|checking linked accounts/);
+      }
+    }
+    // 403/404 mean "not linked": refused with the link, not an outage
+    clearLinkCache();
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 404 }));
+    const err = await ctxFor({ id: ALICE }).oomol!.execute("github.get_user" as any, {} as any).catch((e) => e);
+    expect(err.code).toBe(ACCOUNT_NOT_LINKED);
+  });
+
   it("ignores a malformed OPEN_CONNECTOR_ACCOUNTS (project accounts only)", () => {
     expect(parseAccountsConfig("{nope")).toBeNull();
     expect(parseAccountsConfig(JSON.stringify({ linkUrl: "x", services: { a: "user", b: "root" } }))?.services).toEqual(
