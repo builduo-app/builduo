@@ -19,6 +19,7 @@ const SECRET = 'g'.repeat(64);
 let idp: MockProvider;
 let forwarded: Request[];
 let appResponse: (req: Request) => Response | Promise<Response>;
+let toolScopes: string | undefined;
 
 function env(overrides: Partial<GatewayEnv> = {}): GatewayEnv {
 	return {
@@ -58,6 +59,7 @@ function reset() {
 	idp.down = false;
 	idp.jwksFetches = 0;
 	forwarded = [];
+	toolScopes = undefined;
 	appResponse = () => Response.json({ jsonrpc: '2.0', id: 1, result: { tools: [] } });
 }
 
@@ -72,7 +74,10 @@ describe('the standalone gateway', () => {
 			secret: SECRET,
 			identity: { userId: 'user-123', email: 'ada@example.test', name: 'Ada', scopes: 'openid mcp:tools', tenant: 'default', clientId: 'claude' },
 			reset,
-			call: (p, init) => call(p, init, env({ OIDC_REQUIRED_SCOPE: 'mcp:tools', OIDC_JWKS_URL: idp.jwksUrl })),
+			call: (p, init) => call(p, init, env({ OIDC_REQUIRED_SCOPE: 'mcp:tools', OIDC_JWKS_URL: idp.jwksUrl, TOOL_SCOPES: toolScopes })),
+			setToolScopes: (map) => {
+				toolScopes = JSON.stringify(map);
+			},
 			forwarded: () => forwarded,
 			setAppResponse: (answer) => {
 				appResponse = answer;
@@ -96,6 +101,14 @@ describe('configuration', () => {
 		expect(await res.json()).toMatchObject({ error: 'gateway_not_configured', error_description: 'OIDC_ISSUER is not set' });
 		const short = await call('/mcp', {}, env({ BUILDUO_GATEWAY_SECRET: 'short' }));
 		expect(short.status).toBe(500);
+		expect(forwarded).toHaveLength(0);
+	});
+
+	it('refuses a TOOL_SCOPES that is not a map of tool to scope lists', async () => {
+		for (const bad of ['{', '[]', '{"a":"x"}', '{"a":[1]}']) {
+			const res = await call('/mcp', {}, env({ TOOL_SCOPES: bad }));
+			expect(res.status, bad).toBe(500);
+		}
 		expect(forwarded).toHaveLength(0);
 	});
 

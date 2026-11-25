@@ -13,7 +13,7 @@ const identity = {
   id: "ps_tooltest000000000000000000000",
   email: "ana@client.example",
   name: "Ana",
-  scopes: ["mcp:tools"],
+  scopes: ["mcp:tools", "invoices:write"],
   clientId: "mcp_client",
   tenant: "tenant-1",
 };
@@ -140,5 +140,17 @@ describe("tool() and defineTools()", () => {
     expect(secrets.get("MY_KEY")).toBe("v");
     expect(() => secrets.get("BUILDUO_GATEWAY_SECRET")).toThrow(/managed by Builduo/);
     expect(() => secrets.get("DATABASE_URL")).toThrow(/managed by Builduo/);
+  });
+});
+
+describe("tool() scopes", () => {
+  const base = { name: "t", description: "d", input: z.object({}), handler: async () => ({}) };
+  it("refuses scope names a token can't carry, and the base scope", () => {
+    for (const bad of ["has space", 'quote"', "", "mcp:tools"]) {
+      expect(() => tool({ ...base, scopes: [bad] }), bad).toThrow(/invalid scope/);
+    }
+  });
+  it("keeps each scope once", () => {
+    expect(tool({ ...base, scopes: ["a:r", "a:r", "b.w"] }).exposure.mcp!.scopes).toEqual(["a:r", "b.w"]);
   });
 });

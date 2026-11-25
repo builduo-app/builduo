@@ -72,7 +72,7 @@ export default defineTools([
 | `input` | yes | `z.object({...})`. Use `.describe()` on fields; the model sees it. Input is validated before your handler runs. |
 | `output` | no | `z.object({...})`. When set, clients get the result as structured content, validated against it. |
 | `ui` | no | `true` or `{ mode: "form" \| "result", customHtml? }`: an interactive MCP Apps view (see below). |
-| `scopes` | no | Scopes a caller will need, e.g. `["invoices:write"]`. Recorded now; enforced in a later release. |
+| `scopes` | no | Scopes a caller needs, all of them, e.g. `["invoices:write"]` (letters, digits, `.:_-`). People without them don't see the tool and can't call it; the app's owner grants scopes to roles and people in Builduo. Leave out for a tool everyone with access may use. |
 | `handler` | yes | `async (input, ctx) => result`. Return plain JSON-serializable data. Throw an `Error` to fail the call; its message goes back to the client. |
 
 `defineTools(tools, { secrets })` registers the list as the app's `tools` module. Declare every

@@ -14,7 +14,7 @@
     "OIDC_ISSUER": "https://your-tenant.example-idp.com/",
     "PUBLIC_URL": "https://tools.example.com",
     // Optional: "OIDC_AUDIENCE", "OIDC_REQUIRED_SCOPE", "OIDC_JWKS_URL", "MCP_PATH", "TENANT",
-    // "ALLOWED_EMAILS", "ALLOWED_EMAIL_DOMAINS", "ALLOWED_SUBJECTS", "LOG_TOOL_CALLS"
+    // "ALLOWED_EMAILS", "ALLOWED_EMAIL_DOMAINS", "ALLOWED_SUBJECTS", "TOOL_SCOPES", "LOG_TOOL_CALLS"
   },
   // Set the shared secret with: wrangler secret put BUILDUO_GATEWAY_SECRET
   // and the same value on the app: (cd ../my-tools && wrangler secret put BUILDUO_GATEWAY_SECRET)

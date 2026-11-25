@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { Hono } from "hono";
-import { McpServerAdapter } from "./mcp-server.js";
+import { callableBy, McpServerAdapter } from "./mcp-server.js";
 import { ModuleRegistry } from "./registry.js";
 import type { ModuleConfig, ServiceContext, ServiceDefinition } from "./types.js";
 
@@ -183,5 +183,61 @@ describe("McpServerAdapter", () => {
       // The transport should reject with 415 Unsupported Media Type
       expect(response.status).toBe(415);
     });
+  });
+});
+
+describe("per-tool scopes behind the gateway (D7)", () => {
+  const scoped = (name: string, scopes?: string[]) => {
+    const svc = makeMcpService({ name });
+    if (scopes) svc.exposure.mcp!.scopes = scopes;
+    return svc;
+  };
+  const gateway = (scopes: string[]) => ({ authSource: "gateway", scopes });
+
+  it("needs every declared scope; tools without scopes are open", () => {
+    expect(callableBy(gateway(["mcp:tools"]), scoped("a"))).toBe(true);
+    expect(callableBy(gateway(["mcp:tools", "x:read"]), scoped("b", ["x:read"]))).toBe(true);
+    expect(callableBy(gateway(["mcp:tools", "x:read"]), scoped("c", ["x:read", "x:write"]))).toBe(false);
+    // Not through the gateway (local dev, tests): not checked here
+    expect(callableBy({ authSource: "jwks" }, scoped("d", ["x:write"]))).toBe(true);
+    expect(callableBy(undefined, scoped("e", ["x:write"]))).toBe(true);
+  });
+
+  async function list(scopes: string[]) {
+    const registry = new ModuleRegistry();
+    registry.register(makeModule([scoped("open_tool"), scoped("read_tool", ["x:read"]), scoped("write_tool", ["x:write"])]));
+    const adapter = new McpServerAdapter(registry, () => stubContext());
+    adapter.registerTools();
+    const app = new Hono();
+    app.all("/mcp", (c) => {
+      (c as any).set("authUser", gateway(scopes));
+      return adapter.handleRequest(c);
+    });
+    const call = (body: unknown) =>
+      app.request("/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify(body),
+      });
+    const parse = async (res: Response) => {
+      const text = await res.text();
+      const data = text.split("\n").find((l) => l.startsWith("data: "));
+      return JSON.parse(data ? data.slice(6) : text);
+    };
+    const tools = await parse(await call({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+    const denied = await parse(
+      await call({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "write_tool", arguments: { title: "t" } } }),
+    );
+    return { names: tools.result.tools.map((t: { name: string }) => t.name), denied };
+  }
+
+  it("lists and runs only the tools the signed scopes allow", async () => {
+    const reader = await list(["mcp:tools", "x:read"]);
+    expect(reader.names).toEqual(["open_tool", "read_tool"]);
+    expect(reader.denied.error ?? reader.denied.result?.isError).toBeTruthy();
+
+    const writer = await list(["mcp:tools", "x:read", "x:write"]);
+    expect(writer.names).toEqual(["open_tool", "read_tool", "write_tool"]);
+    expect(writer.denied.result?.isError).toBeFalsy();
   });
 });

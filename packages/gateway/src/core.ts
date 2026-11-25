@@ -10,7 +10,8 @@
  * which are never forwarded.
  *
  * Deployment-specific parts are hooks: which app a request is for (`resolveApp`), extra
- * admission rules such as access lists or rate limits (`admit`), and what to do with tool-call
+ * admission rules such as access lists or rate limits (`admit`), which scopes each tool needs
+ * (`toolScopes`) and which the caller still holds (`currentScopes`), and what to do with tool-call
  * records (`onToolCalls`). The standalone worker (worker.ts) and Builduo's dispatch worker are
  * both thin deployments of this.
  */
@@ -18,6 +19,7 @@ import { isInternalPath } from './contract.js';
 import { JwksUnavailableError, scopesOf, TokenError, verifyAccessToken, type AccessClaims } from './jwks.js';
 import { applyIdentity, stripClientHeaders } from './signing.js';
 import { toolCallsIn, type ToolCall } from './logging.js';
+import { declaredScopes, filterToolsList, hasToolScopes, heldScopes, missingScopes, rpcMessages, type ToolScopeMap } from './scopes.js';
 
 export const PRM_PATH = '/.well-known/oauth-protected-resource';
 
@@ -68,6 +70,18 @@ export interface GatewayOptions<App extends GatewayApp = GatewayApp> {
 	tenantClaim?: string;
 	/** Extra admission rules after the token checks (access lists, rate limits): a Response refuses. */
 	admit?(app: App, claims: AccessClaims, request: Request): Promise<Response | null> | Response | null;
+	/**
+	 * The scopes each tool needs, by tool name (D7). A call to a tool outside the caller's scopes
+	 * is refused with 403 `insufficient_scope` before the app sees it, and `tools/list` replies
+	 * leave out tools the caller can't call. Tools not listed need no scope. None: no tool checks.
+	 */
+	toolScopes?(app: App): ToolScopeMap | null | undefined;
+	/**
+	 * The scopes the caller may hold right now, for scopes taken away after the token was issued:
+	 * token scopes outside this list are dropped before the checks and the signed identity. Null
+	 * (or no hook) trusts the token's scopes as they are.
+	 */
+	currentScopes?(app: App, claims: AccessClaims): readonly string[] | null | undefined;
 	/** Called after a forwarded MCP request that contained tools/call messages. */
 	onToolCalls?(event: ToolCallsEvent<App>): Promise<void>;
 	/** Shown in the 401 body. */
@@ -93,13 +107,13 @@ function isMcpPath(path: string, mcpPath: string) {
  * The identity the gateway signs for a verified token. An email the provider says is unverified
  * (`email_verified: false`) is left out: apps treat the signed email as the person's.
  */
-export function identityFrom(claims: AccessClaims, app: GatewayApp, tenantClaim?: string) {
+export function identityFrom(claims: AccessClaims, app: GatewayApp, tenantClaim?: string, scopes: string[] = scopesOf(claims)) {
 	const tenant = tenantClaim && typeof claims[tenantClaim] === 'string' ? (claims[tenantClaim] as string) : app.tenant;
 	return {
 		id: claims.sub,
 		email: typeof claims.email === 'string' && claims.email_verified !== false ? claims.email : '',
 		name: typeof claims.name === 'string' ? claims.name : '',
-		scopes: scopesOf(claims),
+		scopes,
 		tenant,
 		clientId: typeof claims.client_id === 'string' ? claims.client_id : typeof claims.azp === 'string' ? claims.azp : '',
 	};
@@ -108,14 +122,40 @@ export function identityFrom(claims: AccessClaims, app: GatewayApp, tenantClaim?
 export function createGateway<App extends GatewayApp>(options: GatewayOptions<App>) {
 	const audienceFor = options.audience ?? ((app: App) => app.appUrl);
 
+	/** The base scope, then every scope a tool declares: what a client may ask the provider for. */
+	function scopesSupported(app: App): string[] {
+		const declared = declaredScopes(options.toolScopes?.(app));
+		return options.scope ? [options.scope, ...declared.filter((s) => s !== options.scope)] : declared;
+	}
+
+	function insufficientScope(app: App, tool: string, missing: string[], held: string[]) {
+		const meta = `${app.appUrl}${PRM_PATH}`;
+		// What to ask for on a step-up (MCP authorization): what the caller holds plus what's missing
+		const wanted = [...new Set([...held, ...missing])].join(' ').replace(/["\\]/g, '');
+		return json(
+			403,
+			{
+				error: 'insufficient_scope',
+				error_description: `Calling ${tool} needs ${missing.join(', ')}, which you haven't been granted for this app`,
+				tool,
+				missing_scopes: missing,
+			},
+			{
+				'WWW-Authenticate': `Bearer error="insufficient_scope", scope="${wanted}", resource_metadata="${meta}"`,
+				'Access-Control-Expose-Headers': 'WWW-Authenticate',
+			},
+		);
+	}
+
 	function metadata(app: App) {
+		const supported = scopesSupported(app);
 		return json(
 			200,
 			{
 				resource: app.appUrl,
 				authorization_servers: [options.issuer],
 				bearer_methods_supported: ['header'],
-				...(options.scope ? { scopes_supported: [options.scope] } : {}),
+				...(supported.length ? { scopes_supported: supported } : {}),
 				resource_name: app.appUrl,
 			},
 			{ 'Cache-Control': 'public, max-age=300' },
@@ -175,24 +215,47 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 		if (refused) return refused;
 
 		const body = request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer();
+		const map = options.toolScopes?.(app);
+		const enforce = hasToolScopes(map);
+		const held = heldScopes(scopesOf(claims), options.currentScopes?.(app, claims), options.scope);
+
+		let parsed: unknown = undefined;
+		if (body && request.method === 'POST' && (enforce || options.onToolCalls)) {
+			try {
+				parsed = JSON.parse(new TextDecoder().decode(body));
+			} catch {
+				// With tool scopes the gateway must see every call: a body it can't read isn't forwarded
+				if (enforce) {
+					return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: the request body is not JSON' } });
+				}
+				parsed = undefined;
+			}
+		}
+		const messages = parsed === undefined ? [] : rpcMessages(parsed);
+
+		// Per-tool scopes: refuse before the app sees the call. One forbidden call refuses a batch.
+		if (enforce) {
+			for (const m of messages) {
+				if (m.method !== 'tools/call') continue;
+				const tool = typeof m.params?.name === 'string' ? m.params.name : '';
+				const missing = missingScopes(map, tool, held);
+				if (missing.length) return insufficientScope(app, tool, missing, held);
+			}
+		}
+		const listIds = enforce ? messages.filter((m) => m.method === 'tools/list' && m.id !== undefined).map((m) => m.id) : [];
+
 		const headers = new Headers(request.headers);
-		await applyIdentity(headers, identityFrom(claims, app, options.tenantClaim), {
+		await applyIdentity(headers, identityFrom(claims, app, options.tenantClaim, held), {
 			secret: app.secrets[0],
 			method: request.method,
 			path: url.pathname,
 		});
 
-		let calls: ToolCall[] = [];
-		if (options.onToolCalls && body && request.method === 'POST') {
-			try {
-				calls = toolCallsIn(JSON.parse(new TextDecoder().decode(body)));
-			} catch {
-				calls = [];
-			}
-		}
+		const calls: ToolCall[] = options.onToolCalls && parsed !== undefined ? toolCallsIn(parsed) : [];
 
 		const started = Date.now();
-		const response = await app.forward(rebuild(request, headers, body));
+		let response = await app.forward(rebuild(request, headers, body));
+		if (listIds.length && enforce) response = await filterToolsList(response, listIds, map, held);
 		const ms = Date.now() - started;
 		if (calls.length && options.onToolCalls) {
 			const recording = options

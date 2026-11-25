@@ -39,7 +39,11 @@ export interface ToolOptions<
    * is validated against this schema.
    */
   output?: TOutput;
-  /** Scopes needed to call the tool (stored now, enforced by the gateway in a later phase). */
+  /**
+   * Scopes needed to call the tool, e.g. `["invoices:write"]` (all of them). The gateway refuses
+   * calls from people who weren't granted them and hides the tool from their tool list; the app
+   * owner grants scopes to people and roles in Builduo. Leave out for a tool everyone may use.
+   */
   scopes?: string[];
   /** MCP Apps UI: `true` for the default result view, or options. */
   ui?: true | ToolUi;
@@ -48,6 +52,11 @@ export interface ToolOptions<
     ctx: ServiceContext,
   ) => Promise<TOutput extends z.ZodType ? z.infer<TOutput> : unknown>;
 }
+
+/** OAuth scope tokens we accept: `invoices:write`, `crm.read`, ... (no spaces or quotes). */
+const SCOPE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/;
+/** Granted to every caller with access; a tool can't require it. */
+const BASE_SCOPE = "mcp:tools";
 
 /** Names MCP clients accept: letters, digits, `_` and `-`, up to 64 characters. */
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -65,6 +74,13 @@ export function tool<
   if (!options.description?.trim()) {
     throw new Error(`tool(): "${options.name}" needs a description (the model reads it to decide when to call the tool)`);
   }
+  for (const scope of options.scopes ?? []) {
+    if (!SCOPE_NAME.test(scope) || scope === BASE_SCOPE) {
+      throw new Error(
+        `tool(): "${options.name}" has an invalid scope "${scope}" — use letters, digits and ".:_-", like "invoices:write"`,
+      );
+    }
+  }
   const ui = options.ui === true ? {} : options.ui;
   const handler = options.handler;
   return {
@@ -75,7 +91,7 @@ export function tool<
         name: options.name,
         description: options.description,
         ...(options.output ? { structuredOutput: true } : {}),
-        ...(options.scopes?.length ? { scopes: [...options.scopes] } : {}),
+        ...(options.scopes?.length ? { scopes: [...new Set(options.scopes)] } : {}),
         ...(ui ? { ui: { enabled: true as const, ...ui } } : {}),
       },
     },
