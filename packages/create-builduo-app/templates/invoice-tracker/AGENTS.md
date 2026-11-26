@@ -128,8 +128,35 @@ export const invoices = pgTable("invoices", {
 
 - Primary keys: `uuid("id").defaultRandom().primaryKey()`.
 - Add `created_at`; add `updated_at` when rows change.
-- Schema changes are applied by `drizzle-kit push` on deploy. Prefer adding columns (nullable or
-  with a default) over renaming or dropping them: existing rows must survive.
+- Schema changes become migrations in `drizzle/` (`drizzle-kit generate`), which the deploy
+  applies in journal order. Never edit or remove a migration that has been deployed: the deploy
+  refuses a `drizzle/` that doesn't start with the migrations the database already has.
+- A project connected to a GitHub repo commits its own `drizzle/`: run `npx drizzle-kit generate`
+  and commit the files with the schema change. A push whose schema changed without its migration
+  is refused, and Builduo never writes migration files into the repo.
+- Prefer adding columns (nullable or with a default) over renaming or dropping them: existing rows
+  must survive. A migration with `DROP TABLE`, `DROP COLUMN`, `DROP SCHEMA`, `TRUNCATE` or a
+  column type change is refused unless the file has the line `-- builduo:allow-destructive`.
+  Add it only when the person asked for that data to be deleted: run `npx drizzle-kit generate`
+  (or the `generate_migration` tool), put the line at the top of the new file, then deploy. Otherwise keep the column (make it
+  nullable, stop using it) and say so.
+- Never rename a table or column in one edit of the schema: `drizzle-kit generate` then asks
+  "created or renamed?", which nobody can answer on deploy, and the check fails. Rename in three
+  migrations, so generate never has to ask (example: `invoices.notes` becomes `memo`):
+
+  1. Add `memo` (nullable) next to `notes` in the schema, then `npx drizzle-kit generate`.
+  2. `npx drizzle-kit generate --custom --name copy_notes_to_memo`, and put the copy in the new file:
+
+     ```sql
+     UPDATE "invoices" SET "memo" = "notes";
+     ```
+
+  3. Switch the code to `memo`, remove `notes` from the schema, `npx drizzle-kit generate`, and add
+     `-- builduo:allow-destructive` at the top of that migration (the rename is why `notes` goes).
+
+  A table is renamed the same way: create the new table, copy with `INSERT INTO … SELECT …`, then
+  drop the old one. Don't write `ALTER TABLE … RENAME` by hand: drizzle's snapshot wouldn't know,
+  and the next generate would ask again.
 - Locally, put a `DATABASE_URL` in `.dev.vars` to use a database with `buildee dev`.
 
 ## Secrets
