@@ -128,8 +128,16 @@ export const invoices = pgTable("invoices", {
 
 - Primary keys: `uuid("id").defaultRandom().primaryKey()`.
 - Add `created_at`; add `updated_at` when rows change.
-- Schema changes are applied by `drizzle-kit push` on deploy. Prefer adding columns (nullable or
-  with a default) over renaming or dropping them: existing rows must survive.
+- Schema changes become migrations in `drizzle/` (`drizzle-kit generate`), which the deploy
+  applies in journal order. Never edit or remove a migration that has been deployed: the deploy
+  refuses a `drizzle/` that doesn't start with the migrations the database already has.
+- A project connected to a GitHub repo commits its own `drizzle/`: run `npx drizzle-kit generate`
+  and commit the files with the schema change. A push whose schema changed without its migration
+  is refused, and Builduo never writes migration files into the repo.
+- Prefer adding columns (nullable or with a default) over renaming or dropping them: existing rows
+  must survive. A migration with `DROP TABLE`, `DROP COLUMN`, `DROP SCHEMA`, `TRUNCATE` or a
+  column type change is refused unless the file has the line `-- builduo:allow-destructive`
+  (generate the migration first, add the line, then deploy).
 - Locally, put a `DATABASE_URL` in `.dev.vars` to use a database with `buildee dev`.
 
 ## Secrets
