@@ -57,6 +57,7 @@ access tokens carry your app's URL (`PUBLIC_URL`, or `OIDC_AUDIENCE`) as their a
 ## Build your own deployment
 
 `createGateway()` is the same logic with hooks: `resolveApp` (several apps, routing),
-`admit` (rate limits, custom access rules) and `onToolCalls` (storing call records).
+`admit` (rate limits, custom access rules), `blockToolCalls` (refuse tool calls for a while, such as
+a usage limit reached, while `tools/list` keeps working) and `onToolCalls` (storing call records).
 
 License: Apache-2.0
