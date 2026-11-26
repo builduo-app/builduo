@@ -137,21 +137,26 @@ export const invoices = pgTable("invoices", {
 - Prefer adding columns (nullable or with a default) over renaming or dropping them: existing rows
   must survive. A migration with `DROP TABLE`, `DROP COLUMN`, `DROP SCHEMA`, `TRUNCATE` or a
   column type change is refused unless the file has the line `-- builduo:allow-destructive`.
-  Add it only when the person asked for that data to be deleted: run `npx drizzle-kit generate`,
-  put the line at the top of the new file, then deploy. Otherwise keep the column (make it
+  Add it only when the person asked for that data to be deleted: run `npx drizzle-kit generate`
+  (or the `generate_migration` tool), put the line at the top of the new file, then deploy. Otherwise keep the column (make it
   nullable, stop using it) and say so.
-- Never rename a table or column by editing the schema alone: `drizzle-kit generate` then asks
-  "created or renamed?", which nobody can answer on deploy, and the check fails. Edit the schema,
-  then write the rename as its own migration:
+- Never rename a table or column in one edit of the schema: `drizzle-kit generate` then asks
+  "created or renamed?", which nobody can answer on deploy, and the check fails. Rename in three
+  migrations, so generate never has to ask (example: `invoices.notes` becomes `memo`):
 
-  ```bash
-  npx drizzle-kit generate --custom --name rename_invoice_notes
-  ```
+  1. Add `memo` (nullable) next to `notes` in the schema, then `npx drizzle-kit generate`.
+  2. `npx drizzle-kit generate --custom --name copy_notes_to_memo`, and put the copy in the new file:
 
-  ```sql
-  -- drizzle/0004_rename_invoice_notes.sql
-  ALTER TABLE "invoices" RENAME COLUMN "notes" TO "memo";
-  ```
+     ```sql
+     UPDATE "invoices" SET "memo" = "notes";
+     ```
+
+  3. Switch the code to `memo`, remove `notes` from the schema, `npx drizzle-kit generate`, and add
+     `-- builduo:allow-destructive` at the top of that migration (the rename is why `notes` goes).
+
+  A table is renamed the same way: create the new table, copy with `INSERT INTO … SELECT …`, then
+  drop the old one. Don't write `ALTER TABLE … RENAME` by hand: drizzle's snapshot wouldn't know,
+  and the next generate would ask again.
 - Locally, put a `DATABASE_URL` in `.dev.vars` to use a database with `buildee dev`.
 
 ## Secrets
