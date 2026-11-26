@@ -10,10 +10,8 @@ export default tseslint.config(
       globals: {
         ...globals.worker,
       },
-      parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
-      },
+      // No type-aware rules are enabled, so no projectService: with it, every file outside
+      // tsconfig's `include` (the config files, scripts/) fails to parse and run_check fails
     },
   },
   {

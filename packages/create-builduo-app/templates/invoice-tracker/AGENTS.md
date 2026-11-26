@@ -329,7 +329,16 @@ buildee deploy           # ship it (refused if the project changed since your la
 buildee pull             # fetch the latest code from Builduo (e.g. after a change made from Claude)
 buildee secrets set NAME # set a secret (prompted, never echoed)
 buildee logs             # recent tool calls and errors
+npm test                 # the project's tests (test/*.test.ts)
 ```
+
+## Tests
+
+Put tests in `test/*.test.ts`, written with Node's built-in runner (`node:test` and
+`node:assert/strict`); `npm test` runs them with `tsx --test`. Builduo runs them on every check and
+deploy, in the project's sandbox, which has no network: test plain logic (input handling,
+calculations, formatting) or pass fakes in, and never call a real service or database from a test.
+A failing test blocks the deploy, with the test's file, name and message.
 
 ## Rules
 
