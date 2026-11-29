@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Invoices</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+      form { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 0.5rem; margin: 1rem 0; }
+      input, button { font: inherit; padding: 0.3rem 0.5rem; }
+      table { width: 100%; border-collapse: collapse; }
+      td, th { text-align: left; padding: 0.3rem; border-bottom: 1px solid #ddd; }
+      .error { color: #b00020; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Invoices</h1>
+    <p id="status">Loading…</p>
+    <button id="sign-in" hidden>Sign in</button>
+    <button id="sign-out" hidden>Sign out</button>
+
+    <section id="app" hidden>
+      <form id="add">
+        <input name="client" placeholder="Client" required />
+        <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required />
+        <input name="currency" placeholder="USD" maxlength="3" />
+        <input name="dueDate" type="date" required />
+        <button>Add</button>
+      </form>
+      <table>
+        <thead><tr><th>Client</th><th>Amount</th><th>Due</th><th>Paid</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+
+    <script type="module">
+      import { createClient } from "./client.js";
+      import { createAuth } from "./auth.js";
+      import config from "./config.js";
+
+      const $ = (id) => document.getElementById(id);
+      const show = (text, error = false) => {
+        $("status").textContent = text;
+        $("status").className = error ? "error" : "";
+      };
+
+      // Every route, its sign-in and its errors come from the app's own document
+      let auth;
+      const api = await createClient(config.openapiUrl, { token: () => auth?.token() });
+      auth = createAuth({
+        authorizationUrl: api.oauth.authorizationUrl,
+        tokenUrl: api.oauth.tokenUrl,
+        clientId: config.clientId,
+        redirectUri: config.redirectUri,
+        resource: api.appUrl,
+      });
+
+      if (new URL(location.href).searchParams.has("code")) {
+        try {
+          await auth.finish(location.href);
+        } catch (err) {
+          show(err.message, true);
+        }
+        history.replaceState(null, "", location.pathname);
+      }
+
+      async function render() {
+        $("sign-in").hidden = auth.signedIn;
+        $("sign-out").hidden = !auth.signedIn;
+        $("app").hidden = !auth.signedIn;
+        if (!auth.signedIn) return show("Sign in to see your invoices.");
+        try {
+          const { invoices } = await api.operations.listInvoices();
+          $("rows").replaceChildren(
+            ...invoices.map((i) => {
+              const tr = document.createElement("tr");
+              for (const text of [i.client, `${i.amount} ${i.currency}`, i.dueDate, i.paid ? "yes" : "no"]) {
+                const td = document.createElement("td");
+                td.textContent = text;
+                tr.append(td);
+              }
+              const td = document.createElement("td");
+              if (!i.paid) {
+                const pay = document.createElement("button");
+                pay.textContent = "Mark paid";
+                pay.onclick = async () => {
+                  await api.operations.markPaid({ id: i.id });
+                  render();
+                };
+                td.append(pay);
+              }
+              tr.append(td);
+              return tr;
+            }),
+          );
+          show(`${invoices.length} invoice(s). The same list is in Claude.`);
+        } catch (err) {
+          show(`${err.code ?? "Error"}: ${err.message}`, true);
+        }
+      }
+
+      $("sign-in").onclick = async () => (location.href = await auth.start());
+      $("sign-out").onclick = async () => {
+        await auth.signOut();
+        render();
+      };
+      $("add").onsubmit = async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.target);
+        try {
+          await api.operations.addInvoice({
+            client: form.get("client"),
+            amount: Number(form.get("amount")),
+            currency: (form.get("currency") || "USD").toUpperCase(),
+            dueDate: form.get("dueDate"),
+          });
+          event.target.reset();
+          render();
+        } catch (err) {
+          show(`${err.code}: ${err.message}`, true);
+        }
+      };
+
+      render();
+    </script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { AppBuilder, defineTools, tool } from '@buildee/framework';
-import worker, { clearDiscoveryCache, type GatewayEnv } from '../src/worker.js';
+import worker, { clearDiscoveryCache, clearRouteCache, type GatewayEnv } from '../src/worker.js';
 import { clearJwksCache } from '../src/jwks.js';
 import { mockProvider, type MockProvider } from './mock-oidc.js';
 
@@ -21,6 +21,7 @@ const app = new AppBuilder().build({
 				description: 'Who the gateway says is calling',
 				input: z.object({}),
 				handler: async (_input, ctx) => ({ id: ctx.user!.id, email: ctx.user!.email, tenant: ctx.tenant!.id }),
+				route: { method: 'GET', path: '/whoami' },
 			}),
 		]),
 	],
@@ -37,6 +38,7 @@ function gatewayEnv(): GatewayEnv {
 		PUBLIC_URL: APP_URL,
 		OIDC_REQUIRED_SCOPE: 'mcp:tools',
 		TENANT: 'acme',
+		CORS_ORIGINS: 'https://frontend.self-hosted.test',
 		BUILDUO_GATEWAY_SECRET: SECRET,
 		// The app's own env: only the shared secret. Not connected to Builduo.
 		APP: { fetch: (req) => Promise.resolve(app.fetch(req, { BUILDUO_GATEWAY_SECRET: SECRET }, execCtx)) },
@@ -62,6 +64,7 @@ beforeAll(async () => {
 
 afterEach(() => {
 	outbound.length = 0;
+	clearRouteCache();
 });
 
 async function rpc(token: string, body: unknown, extra: Record<string, string> = {}) {
@@ -122,5 +125,34 @@ describe('a Buildee app self-hosted behind the open-source gateway', () => {
 
 		const other = await idp.token({ aud: 'https://another-app.test', scope: 'mcp:tools' });
 		expect((await rpc(other, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status).toBe(401);
+	});
+});
+
+describe('self-hosted API routes (D39)', () => {
+	it("guard the app's routes with the provider's tokens, per-origin CORS and the app's own route table", async () => {
+		const token = await idp.token({ aud: APP_URL, scope: 'openid mcp:tools', sub: 'kim', email: 'kim@acme.test' });
+		const origin = 'https://frontend.self-hosted.test';
+
+		const preflight = await viaGateway(`${APP_URL}/api/whoami`, { method: 'OPTIONS', headers: { Origin: origin } });
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers.get('access-control-allow-origin')).toBe(origin);
+
+		const anonymous = await viaGateway(`${APP_URL}/api/whoami`, { headers: { Origin: origin } });
+		expect(anonymous.status).toBe(401);
+
+		const res = await viaGateway(`${APP_URL}/api/whoami`, { headers: { Authorization: `Bearer ${token}`, Origin: origin, 'X-Builduo-User-Id': 'spoofed' } });
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ id: 'kim', email: 'kim@acme.test', tenant: 'acme' });
+		expect(res.headers.get('access-control-allow-origin')).toBe(origin);
+
+		const elsewhere = await viaGateway(`${APP_URL}/api/whoami`, { headers: { Authorization: `Bearer ${token}`, Origin: 'https://evil.test' } });
+		expect(elsewhere.headers.get('access-control-allow-origin')).toBeNull();
+	});
+
+	it("can't be reached around the gateway, and the document is public", async () => {
+		const direct = await app.fetch(new Request(`${APP_URL}/api/whoami`), { BUILDUO_GATEWAY_SECRET: SECRET }, execCtx);
+		expect(direct.status).toBe(401);
+		const doc = (await (await viaGateway(`${APP_URL}/openapi.json`)).json()) as any;
+		expect(doc.paths['/api/whoami'].get.operationId).toBe('whoami');
 	});
 });

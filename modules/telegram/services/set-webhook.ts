@@ -1,4 +1,4 @@
-import { defineService } from "@buildee/framework";
+import { tool } from "@buildee/framework";
 import { z } from "zod";
 import { createApi } from "../telegram-client.js";
 
@@ -7,31 +7,20 @@ import { createApi } from "../telegram-client.js";
  * Automatically includes the configured webhook secret as the secret_token parameter.
  * Exposed as API + MCP tool.
  */
-export const setWebhook = defineService({
-  inputSchema: z.object({
+export const setWebhook = tool({
+  name: "set_telegram_webhook",
+  description:
+    "Register or update the webhook URL for the Telegram bot with optional allowed update types",
+  route: { method: "POST", path: "/telegram/set-webhook" },
+  input: z.object({
     url: z.string().url(),
     allowed_updates: z.array(z.string()).optional(),
   }),
-  outputSchema: z.object({
+  output: z.object({
     success: z.boolean(),
     url: z.string(),
   }),
-  exposure: {
-    api: {
-      path: "/api/telegram/set-webhook",
-      method: "POST",
-      description: "Register a webhook URL with the Telegram Bot API",
-      tags: ["telegram"],
-      auth: true,
-      permission: "telegram:admin",
-    },
-    mcp: {
-      name: "set_telegram_webhook",
-      description:
-        "Register or update the webhook URL for the Telegram bot with optional allowed update types",
-    },
-  },
-  handler: async (ctx, input) => {
+  handler: async (input, ctx) => {
     const api = createApi(ctx.env as Record<string, string>);
     const secret = (ctx.env as Record<string, string>).TELEGRAM_WEBHOOK_SECRET;
 

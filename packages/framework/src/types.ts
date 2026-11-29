@@ -22,13 +22,20 @@ export type ApiContentType = "json" | "multipart";
 
 /** Service exposure configuration */
 export interface ServiceExposure {
-  /** Expose as API endpoint */
-  api?: {
-    path: string;
+  /**
+   * Expose as an HTTP route under /api (D39). Set by `tool({ route })` and `route()`, not by hand.
+   * `path` is written without /api (`/invoices/{id}`); the framework serves it at `/api/invoices/{id}`.
+   */
+  http?: {
+    /** The tool's name for a tool's route, else the route's own name (the OpenAPI operationId source). */
+    name: string;
     method: HttpMethod;
-    description?: string;
-    tags?: string[];
-    auth?: boolean; // defaults to true
+    path: string;
+    description: string;
+    /** No sign-in (webhooks). Only on `route()`: a tool is always called signed in. */
+    public?: boolean;
+    /** Scopes an HTTP-only route needs; a tool's route uses `mcp.scopes`. */
+    scopes?: string[];
     /** Body content type — defaults to "json". Use "multipart" for file uploads. */
     contentType?: ApiContentType;
   };

@@ -156,6 +156,8 @@ export interface VerifyOptions {
 	 * audience string: Builduo's dispatch worker keeps that, its issuer never sends arrays.
 	 */
 	audienceArray?: boolean;
+	/** Accept a token without `exp` (Builduo API tokens that never expire; revoked by id instead). */
+	allowNoExpiry?: boolean;
 	now?: number;
 }
 
@@ -190,7 +192,8 @@ export async function verifyAccessToken(token: string, opts: VerifyOptions): Pro
 	const audienceOk =
 		claims.aud === opts.audience || (opts.audienceArray !== false && Array.isArray(claims.aud) && claims.aud.includes(opts.audience));
 	if (!audienceOk) throw new TokenError('wrong audience');
-	if (typeof claims.exp !== 'number' || claims.exp + LEEWAY_S <= now) throw new TokenError('expired');
+	const noExpiry = claims.exp === undefined && opts.allowNoExpiry === true;
+	if (!noExpiry && (typeof claims.exp !== 'number' || claims.exp + LEEWAY_S <= now)) throw new TokenError('expired');
 	if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf - LEEWAY_S > now)) throw new TokenError('not valid yet');
 	if (typeof claims.sub !== 'string' || !claims.sub) throw new TokenError('no subject');
 	if (opts.scope && !scopesOf(claims).includes(opts.scope)) throw new TokenError('insufficient scope');

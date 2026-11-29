@@ -9,15 +9,18 @@
  *   npx tsx scripts/scaffold-service.ts <module-name> <service-name> [options]
  *
  * Options:
- *   --method   HTTP method (GET, POST, PUT, PATCH, DELETE)  default: POST
- *   --mcp      Also expose as an MCP tool
- *   --cron     Expose as a scheduled cron job (e.g. --cron "0 * * * *")
- *   --queue    Expose as a queue worker (e.g. --queue my-queue)
+ *   --route    Also serve it under /api for your own frontend, e.g. --route "GET /tasks/{id}"
+ *   --cron     Run it on a schedule instead (e.g. --cron "0 * * * *")
+ *   --queue    Run it as a queue worker instead (e.g. --queue my-queue)
+ *
+ * Without --cron or --queue the service is an MCP tool (tool()); --route gives it an HTTP route
+ * too, written without /api (the framework adds it). Routes are opt-in: only add one when a
+ * frontend calls it.
  *
  * Examples:
  *   npx tsx scripts/scaffold-service.ts tasks update-task
- *   npx tsx scripts/scaffold-service.ts tasks get-task --method GET --mcp
- *   npx tsx scripts/scaffold-service.ts billing charge --method POST --queue billing-jobs
+ *   npx tsx scripts/scaffold-service.ts tasks get-task --route "GET /tasks/{id}"
+ *   npx tsx scripts/scaffold-service.ts billing charge --queue billing-jobs
  *   npx tsx scripts/scaffold-service.ts analytics daily-report --cron "0 0 * * *"
  */
 
@@ -57,8 +60,7 @@ function toSnakeCase(str: string): string {
 interface ServiceOptions {
   moduleName: string;
   serviceName: string;
-  method: string;
-  mcp: boolean;
+  route?: { method: string; path: string };
   cron?: string;
   queue?: string;
 }
@@ -66,46 +68,12 @@ interface ServiceOptions {
 function serviceTemplate(opts: ServiceOptions): string {
   const camel = toCamelCase(opts.serviceName);
   const snake = toSnakeCase(opts.serviceName);
-  const apiPath = `/api/${opts.moduleName}/${opts.serviceName.replace(/-/g, "-")}`;
-  const tag = opts.moduleName;
 
-  // Build exposure object
-  const exposureParts: string[] = [];
-
-  // API exposure
-  exposureParts.push(`    api: {
-      path: "${apiPath}",
-      method: "${opts.method}",
-      description: "TODO: describe ${opts.serviceName}",
-      tags: ["${tag}"],
-      auth: true,
-    }`);
-
-  // MCP exposure (always included — visibility controlled by mcpTools allowlist in app.config.ts)
-  exposureParts.push(`    mcp: {
-      name: "${snake}",
-      description: "TODO: describe ${opts.serviceName} for MCP",
-    }`);
-
-  // Cron exposure
-  if (opts.cron) {
-    exposureParts.push(`    schedule: {
-      cron: "${opts.cron}",
-    }`);
-  }
-
-  // Queue exposure
-  if (opts.queue) {
-    exposureParts.push(`    queue: {
-      name: "${opts.queue}",
-      batchSize: 10,
-      retries: 3,
-    }`);
-  }
-
-  const exposureBlock = exposureParts.join(",\n");
-
-  return `import { defineService } from "@buildee/framework";
+  if (opts.cron || opts.queue) {
+    const exposure = opts.cron
+      ? `schedule: { cron: "${opts.cron}" }`
+      : `queue: { name: "${opts.queue}", batchSize: 10, retries: 3 }`;
+    return `import { defineService } from "@buildee/framework";
 import { z } from "zod";
 
 /**
@@ -119,9 +87,32 @@ export const ${camel} = defineService({
     success: z.boolean(),
   }),
   exposure: {
-${exposureBlock},
+    ${exposure},
   },
   handler: async (_ctx, _input) => {
+    // TODO: implement ${opts.serviceName}
+    return { success: true };
+  },
+});
+`;
+  }
+
+  const route = opts.route ? `\n  route: { method: "${opts.route.method}", path: "${opts.route.path}" },` : "";
+  // Path parameters must be input fields
+  const params = (opts.route?.path.match(/\{(\w+)\}/g) ?? []).map((p) => `\n    ${p.slice(1, -1)}: z.string(),`).join("");
+  return `import { tool } from "@buildee/framework";
+import { z } from "zod";
+
+/**
+ * ${camel} — TODO: add description
+ */
+export const ${camel} = tool({
+  name: "${snake}",
+  description: "TODO: describe ${opts.serviceName} (the model reads this to decide when to call it)",
+  input: z.object({${params}
+    // TODO: define input schema
+  }),${route}
+  handler: async (_input, _ctx) => {
     // TODO: implement ${opts.serviceName}
     return { success: true };
   },
@@ -232,14 +223,13 @@ Usage:
   npx tsx scripts/scaffold-service.ts <module-name> <service-name> [options]
 
 Options:
-  --method   HTTP method (GET, POST, PUT, PATCH, DELETE)  default: POST
-  --mcp      Also expose as an MCP tool
-  --cron     Expose as a scheduled cron job (e.g. --cron "0 * * * *")
-  --queue    Expose as a queue worker (e.g. --queue my-queue)
+  --route    Also serve it under /api, e.g. --route "GET /tasks/{id}"
+  --cron     Run it on a schedule instead (e.g. --cron "0 * * * *")
+  --queue    Run it as a queue worker instead (e.g. --queue my-queue)
 
 Examples:
   npx tsx scripts/scaffold-service.ts tasks update-task
-  npx tsx scripts/scaffold-service.ts tasks get-task --method GET --mcp
+  npx tsx scripts/scaffold-service.ts tasks get-task --route "GET /tasks/{id}"
   npx tsx scripts/scaffold-service.ts billing charge --queue billing-jobs
 `);
   process.exit(0);
@@ -255,19 +245,23 @@ if (!NAME_RE.test(serviceName)) {
 }
 
 // Parse options
-const methodIdx = args.indexOf("--method");
-const method = methodIdx !== -1 ? (args[methodIdx + 1]?.toUpperCase() ?? "POST") : "POST";
-if (!VALID_METHODS.includes(method as any)) {
-  error(`Invalid method "${method}". Must be one of: ${VALID_METHODS.join(", ")}`);
+const routeIdx = args.indexOf("--route");
+let route: ServiceOptions["route"];
+if (routeIdx !== -1) {
+  const [routeMethod = "", routePath = ""] = (args[routeIdx + 1] ?? "").trim().split(/\s+/);
+  if (!VALID_METHODS.includes(routeMethod.toUpperCase() as any) || !routePath.startsWith("/") || routePath.startsWith("/api")) {
+    error(`Invalid route "${args[routeIdx + 1] ?? ""}". Use --route "GET /tasks/{id}" (one of ${VALID_METHODS.join(", ")}, path without /api).`);
+    process.exit(1);
+  }
+  route = { method: routeMethod.toUpperCase(), path: routePath };
+}
+const cronIdx = args.indexOf("--cron");
+const cron = cronIdx !== -1 ? args[cronIdx + 1] : undefined;
+const queueIdx = args.indexOf("--queue");
+const queue = queueIdx !== -1 ? args[queueIdx + 1] : undefined;
+if (route && (cron || queue)) {
+  error("--route goes with a tool; a --cron or --queue service has no route.");
   process.exit(1);
 }
 
-const mcp = args.includes("--mcp");
-
-const cronIdx = args.indexOf("--cron");
-const cron = cronIdx !== -1 ? args[cronIdx + 1] : undefined;
-
-const queueIdx = args.indexOf("--queue");
-const queue = queueIdx !== -1 ? args[queueIdx + 1] : undefined;
-
-scaffold({ moduleName, serviceName, method, mcp, cron, queue });
+scaffold({ moduleName, serviceName, route, cron, queue });

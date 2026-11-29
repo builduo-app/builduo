@@ -10,7 +10,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { forwardHeaders, isMcpPath, signIdentity, testUser } from "./gateway.mjs";
+import { devCors, forwardHeaders, isApiPath, isMcpPath, signIdentity, testUser } from "./gateway.mjs";
 import { builduoUrl, readCredentials, readLink } from "./config.mjs";
 import { CliError } from "./errors.mjs";
 
@@ -147,8 +147,15 @@ export async function dev(dir, flags = {}, log = console.log) {
         return;
       }
 
+      // A local frontend on another port calls /api: allow any loopback origin (dev only)
+      const cors = isApiPath(url.pathname) ? devCors(req.headers.origin) : {};
+      if (req.method === "OPTIONS" && isApiPath(url.pathname)) {
+        res.writeHead(204, cors).end();
+        return;
+      }
+
       const headers = forwardHeaders(req.headers);
-      if (isMcpPath(url.pathname, mcpPath)) {
+      if (isMcpPath(url.pathname, mcpPath) || (isApiPath(url.pathname) && !url.pathname.startsWith("/api/external"))) {
         Object.assign(headers, await signIdentity(user, { secret, method: req.method ?? "GET", path: url.pathname }));
       }
       const upstream = await fetch(`http://127.0.0.1:${upstreamPort}${url.pathname}${url.search}`, {
@@ -161,7 +168,7 @@ export async function dev(dir, flags = {}, log = console.log) {
       upstream.headers.forEach((v, k) => {
         if (!["content-encoding", "content-length", "transfer-encoding", "connection"].includes(k)) out[k] = v;
       });
-      res.writeHead(upstream.status, out);
+      res.writeHead(upstream.status, { ...out, ...cors });
       if (upstream.body) {
         for await (const chunk of upstream.body) res.write(chunk);
       }

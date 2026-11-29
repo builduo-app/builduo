@@ -1,4 +1,4 @@
-import { defineService } from "@buildee/framework";
+import { tool } from "@buildee/framework";
 import { z } from "zod";
 import { executeWebhook } from "../discord-client.js";
 import { embedSchema } from "./send-message.js";
@@ -24,25 +24,14 @@ const outputSchema = z.object({
  * Create a new Discord forum/media-channel thread via webhook.
  * Posts an initial message with a thread_name to create the thread.
  */
-export const createThread = defineService({
-  inputSchema,
-  outputSchema,
-  exposure: {
-    api: {
-      path: "/api/discord/create-thread",
-      method: "POST",
-      description: "Create a new Discord forum thread via webhook",
-      tags: ["discord"],
-      auth: true,
-      permission: "discord:write",
-    },
-    mcp: {
-      name: "create_discord_thread",
-      description:
-        "Create a new forum or media-channel thread in Discord via webhook",
-    },
-  },
-  handler: async (ctx, input) => {
+export const createThread = tool({
+  name: "create_discord_thread",
+  description:
+    "Create a new forum or media-channel thread in Discord via webhook",
+  route: { method: "POST", path: "/discord/create-thread" },
+  input: inputSchema,
+  output: outputSchema,
+  handler: async (input, ctx) => {
     const body: Record<string, unknown> = {};
     body.thread_name = input.thread_name;
     if (input.content !== undefined) body.content = input.content;

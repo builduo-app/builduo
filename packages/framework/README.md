@@ -17,6 +17,13 @@ export default defineTools([
 ]);
 ```
 
+Add `route: { method: "GET", path: "/items" }` to a tool to also serve it at `/api/items` for your own
+frontend (same handler, schemas, scopes and `ctx.user`). `route({ name, method, path, input, handler })`
+makes HTTP-only endpoints such as webhooks; only `route()` can be `public: true`. The app serves an
+OpenAPI 3.1 document at `/openapi.json` (alias `/doc`), and errors use one envelope,
+`{ error, message, details? }`.
+The framework trusts only the signed `X-Builduo-*` headers the gateway adds. It does no token
+checking of its own: run it behind the gateway.
 Start a project with `npm create buildee-app@latest`; the project's `AGENTS.md` is the full guide
 (`ctx.user`, `ctx.db`, `ctx.secrets`, `ctx.notify`, `ctx.storage`, `ctx.ai`, `ctx.connections`, UI,
 modules).

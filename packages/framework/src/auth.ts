@@ -1,125 +1,65 @@
-import type { MiddlewareHandler, Context } from "hono";
-import { JwksError } from "./jwks.js";
-import type { JwtClaims } from "./jwks.js";
-import { BuilduoTokenVerifier } from "./token-verifier.js";
+import type { Context } from "hono";
+import { BUILDUO_PRINCIPAL, GatewayAuthError, gatewaySecrets, verifyGatewayRequest } from "./gateway-auth.js";
 
 // ── Auth Source ─────────────────────────────────────────────────────
-
 /**
- * How the user was authenticated:
- * - "gateway": a person calling the app's MCP tools through the Builduo gateway (signed headers)
- * - "jwks": Builduo itself, or a Builduo API token, calling the app's API routes
+ * Who vouched for the caller. Every request reaches the app through the gateway, which verifies
+ * tokens and signs the caller (D8, D39); the app holds no token verification of its own.
+ * - "gateway": a person (MCP tools, API routes), with their pairwise id in this app
+ * - "builduo": Builduo itself, on the admin channel (`/api/external/*`) only
  */
-export type AuthSource = "gateway" | "jwks";
+export type AuthSource = "gateway" | "builduo";
 
 // ── AuthUser type ───────────────────────────────────────────────────
-
 export interface AuthUser {
   /** For "gateway": the pairwise id of this person in this app (D4). */
   id: string;
   email: string;
   name?: string;
   authSource: AuthSource;
-  /** Granted scopes (gateway: the token's `scope`, e.g. ["mcp:tools"]). */
+  /** Granted scopes (the ones the person holds now, e.g. ["mcp:tools"]). */
   scopes?: string[];
-  /** OAuth client the person connected with (gateway only). */
+  /** OAuth client the person connected with (`api-token:<id>` for a Builduo API token). */
   clientId?: string;
-  /** Permissions carried in the JWT (only set when authSource is 'jwks') */
-  jwksPermissions?: string[];
-  /** Project ID from JWT claims (only set when authSource is 'jwks') */
-  projectId?: string;
-  /** Raw JWT claims (only set when authSource is 'jwks') */
-  jwksClaims?: JwtClaims;
   [key: string]: unknown;
-}
-
-// ── JWKS config ─────────────────────────────────────────────────────
-
-export interface DualAuthJwksConfig {
-  /** Full URL to the JWKS endpoint */
-  jwksUrl: string;
-  /** Expected `iss` claim. If set, tokens with a different issuer are rejected. */
-  issuer?: string;
-  /** Expected `aud` claim. If set, tokens with a different audience are rejected. */
-  audience?: string;
-  /** JWKS for Builduo API tokens; defaults to api-token-jwks.json next to jwksUrl */
-  apiTokenJwksUrl?: string;
-  /** JWKS cache TTL in ms. Defaults to 10 minutes. */
-  cacheTtlMs?: number;
 }
 
 const AUTH_USER_KEY = "authUser";
 
+/** The caller the gateway signed for this request, once `authenticate` let it through. */
+export function userFromContext(c: Context): AuthUser | undefined {
+  return (c as any).get(AUTH_USER_KEY) as AuthUser | undefined;
+}
+
 /**
- * Bearer auth for the app's API routes: a Builduo-signed JWT (Builduo calling the app) or a
- * Builduo API token. Apps have no user accounts of their own (D19); people reach tools over MCP
- * through the gateway instead (see gateway-auth.ts).
+ * Check the gateway's signature and put the caller on the context (`authUser`, `tenant`).
+ * Returns null when it verifies, else why not (the caller answers 401). `principal`: the one
+ * non-person caller allowed on this path (BUILDUO_PRINCIPAL on the admin channel); unset, only a
+ * person is.
  */
-export class AuthMiddleware {
-  private verifier: BuilduoTokenVerifier | null = null;
-
-  constructor(jwksConfig?: DualAuthJwksConfig) {
-    if (jwksConfig) this.configureJwks(jwksConfig);
-  }
-
-  /** Configure JWKS once env bindings are known (Cloudflare Workers). */
-  configureJwks(config: DualAuthJwksConfig): void {
-    this.verifier = new BuilduoTokenVerifier(config);
-  }
-
-  get hasJwks(): boolean {
-    return this.verifier !== null;
-  }
-
-  /**
-   * Verify a Builduo-issued Bearer token (request token or API token). `env` supplies
-   * API_TOKEN_IDS, the allowlist of active API tokens.
-   */
-  async verifyToken(token: string, env: unknown): Promise<AuthUser> {
-    if (!this.verifier) throw new JwksError("JWKS_NOT_CONFIGURED", "JWKS is not configured");
-    const claims = await this.verifier.verify(token, {
-      apiTokenIds: (env as Record<string, unknown> | undefined)?.API_TOKEN_IDS,
-      allowApiTokens: true,
-    });
-    return {
-      id: claims.sub,
-      email: (claims.email as string) || "",
-      name: (claims.name as string) || undefined,
-      authSource: "jwks",
-      jwksPermissions: claims.permissions ?? [],
-      projectId: claims.projectId,
-      jwksClaims: claims,
+export async function authenticate(c: Context, principal?: typeof BUILDUO_PRINCIPAL): Promise<string | null> {
+  try {
+    const identity = await verifyGatewayRequest(
+      c.req.raw,
+      gatewaySecrets(c.env as unknown as Record<string, unknown>),
+      Date.now(),
+      principal,
+    );
+    const user: AuthUser = {
+      id: identity.id,
+      email: identity.email,
+      name: identity.name || undefined,
+      authSource: principal ? "builduo" : "gateway",
+      scopes: identity.scopes,
+      clientId: identity.clientId,
     };
-  }
-
-  /** 401 unless the request carries a valid Builduo Bearer token. */
-  middleware(): MiddlewareHandler {
-    return async (c, next) => {
-      const authHeader = c.req.header("Authorization");
-      const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
-
-      if (token && this.verifier) {
-        try {
-          const user = await this.verifyToken(token, c.env);
-          c.set(AUTH_USER_KEY, user);
-          return next();
-        } catch (err) {
-          if (err instanceof JwksError) {
-            return c.json({ error: err.code, message: err.message }, 401);
-          }
-          throw err;
-        }
-      }
-
-      return c.json({ error: "UNAUTHORIZED", message: "Authentication required" }, 401);
-    };
-  }
-
-  static getUserFromContext(c: Context): AuthUser | undefined {
-    return c.get(AUTH_USER_KEY);
-  }
-
-  static isJwksAuth(c: Context): boolean {
-    return AuthMiddleware.getUserFromContext(c)?.authSource === "jwks";
+    (c as any).set(AUTH_USER_KEY, user);
+    (c as any).set("tenant", { id: identity.tenant });
+    return null;
+  } catch (err) {
+    if (!(err instanceof GatewayAuthError)) throw err;
+    if (err.code === "NOT_CONFIGURED") console.error(`[auth] ${err.message}`);
+    // The gateway is the only way in; there is nothing for a client to retry here
+    return err.message;
   }
 }

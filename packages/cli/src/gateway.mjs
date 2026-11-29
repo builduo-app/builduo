@@ -32,3 +32,23 @@ export function forwardHeaders(incoming) {
 export function isMcpPath(pathname, mcpPath) {
   return pathname === mcpPath || pathname.startsWith(`${mcpPath}/`);
 }
+
+/** The app's HTTP routes (D39): the dev gateway signs the test user there too, as on /mcp. */
+export function isApiPath(pathname) {
+  return pathname === "/api" || pathname.startsWith("/api/");
+}
+
+/** CORS for a loopback origin (a frontend on another local port); none for anything else. */
+export function devCors(origin) {
+  let host = "";
+  try {
+    host = new URL(origin ?? "").hostname;
+  } catch {}
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) return {};
+  return {
+    "access-control-allow-origin": origin,
+    vary: "Origin",
+    "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+    "access-control-allow-headers": "Authorization, Content-Type",
+  };
+}

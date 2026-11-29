@@ -1,4 +1,4 @@
-import { defineService } from "@buildee/framework";
+import { tool } from "@buildee/framework";
 import { z } from "zod";
 import { executeWebhook } from "../discord-client.js";
 
@@ -46,24 +46,14 @@ const outputSchema = z.object({
  * Send a message to a Discord channel via webhook.
  * Supports content, embeds, username/avatar overrides, and posting to existing threads.
  */
-export const sendMessage = defineService({
-  inputSchema,
-  outputSchema,
-  exposure: {
-    api: {
-      path: "/api/discord/send-message",
-      method: "POST",
-      description: "Send a message to Discord via webhook",
-      tags: ["discord"],
-      auth: true,
-      permission: "discord:write",
-    },
-    mcp: {
-      name: "send_discord_message",
-      description: "Send a message to a Discord channel via webhook",
-    },
-  },
-  handler: async (ctx, input) => {
+export const sendMessage = tool({
+  name: "send_discord_message",
+  description:
+    "Send a message to a Discord channel via webhook",
+  route: { method: "POST", path: "/discord/send-message" },
+  input: inputSchema,
+  output: outputSchema,
+  handler: async (input, ctx) => {
     const body: Record<string, unknown> = {};
     if (input.content !== undefined) body.content = input.content;
     if (input.username !== undefined) body.username = input.username;

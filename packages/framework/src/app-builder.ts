@@ -3,19 +3,18 @@ import { Hono } from "hono";
 import type { MiddlewareHandler, Context } from "hono";
 import type { ModuleConfig } from "./types.js";
 import type { ServiceContext } from "./types.js";
-import type { AuthUser } from "./auth.js";
 import type { DrizzleClient } from "./database.js";
 import { ModuleRegistry } from "./registry.js";
-import { ApiRouter } from "./api-router.js";
+import { API_PREFIX, HttpRouter, apiError } from "./http-router.js";
 import { McpServerAdapter } from "./mcp-server.js";
 import { Scheduler } from "./scheduler.js";
 import { QueueWorker } from "./queue-worker.js";
-import { AuthMiddleware } from "./auth.js";
+import { authenticate, userFromContext } from "./auth.js";
 import { createServiceContext } from "./context.js";
 import { createDrizzleClient } from "./database.js";
-import { JwksAuthMiddleware } from "./jwks-auth.js";
-import { GatewayAuthError, gatewaySecrets, verifyGatewayRequest } from "./gateway-auth.js";
+import { BUILDUO_PRINCIPAL } from "./gateway-auth.js";
 import { isBuilduoConnected, platformOf } from "./platform.js";
+import { builduoOrigin } from "./notify.js";
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -24,14 +23,14 @@ export interface AppFeatures {
   /** Mount the /mcp endpoint, reached through a gateway that signs identity headers */
   mcp?: boolean;
   /**
-   * Mount /api/external/* routes (Builduo's admin channel, JWKS-authenticated). Only served when
-   * the app is connected to Builduo (see `builduo`).
+   * Mount /api/external/* routes (Builduo's admin channel; the gateway checks Builduo's token and
+   * signs the `builduo` principal). Only served when the app is connected to Builduo (see `builduo`).
    */
   externalApi?: boolean;
   /**
-   * Connected to Builduo: the admin channel, Builduo JWT trust on API routes, ctx.oomol and
-   * ctx.notify through Builduo. Unset, the BUILDUO_CONNECTED env var decides (Builduo sets it on
-   * the apps it hosts); off by default, so a self-hosted app never calls Builduo.
+   * Connected to Builduo: the admin channel, ctx.oomol and ctx.notify through Builduo. Unset, the
+   * BUILDUO_CONNECTED env var decides (Builduo sets it on the apps it hosts); off by default, so a
+   * self-hosted app never calls Builduo.
    */
   builduo?: boolean;
   /** Allowlist of MCP tool names exposed on /mcp. If undefined, all MCP-capable services are exposed. */
@@ -107,9 +106,6 @@ export class AppBuilder {
       return all.filter((s) => features.mcpTools!.includes(s.exposure.mcp!.name));
     };
 
-    // Builduo JWTs (and Builduo API tokens) on API routes
-    const authMiddleware = new AuthMiddleware();
-
     // ── Context Factories ─────────────────────────────────────────
 
     const connected = (env: unknown) => isBuilduoConnected(env, features);
@@ -121,7 +117,7 @@ export class AppBuilder {
     async function contextFromHono(c: Context): Promise<ServiceContext> {
       const env = c.env as CloudflareBindings;
       const execCtx = c.executionCtx as ExecutionContext;
-      const user = AuthMiddleware.getUserFromContext(c);
+      const user = userFromContext(c);
       const tenant = (c as any).get("tenant") as { id: string } | undefined;
       const db = ((c as any).get("db") as DrizzleClient | null) ?? null;
 
@@ -136,9 +132,7 @@ export class AppBuilder {
 
     // ── Exposure Layers ───────────────────────────────────────────
 
-    const apiRouter = new ApiRouter(registry, authMiddleware.middleware(), {
-      hiddenModules: features.externalApi ? ["external"] : [],
-    });
+    const httpRouter = new HttpRouter(registry.getHttpServices());
     const mcpAdapter = new McpServerAdapter(registry, contextFromHono);
     const scheduler = new Scheduler(registry, contextFromEnv);
     const queueWorker = new QueueWorker(registry, contextFromEnv);
@@ -150,7 +144,10 @@ export class AppBuilder {
     const app = new Hono<{ Bindings: CloudflareBindings }>();
 
     // ── Global CORS ───────────────────────────────────────────────
+    // Not on /api: the gateway answers preflights there and allows only the project's origins.
+    const isApiPath = (path: string) => path === API_PREFIX || path.startsWith(`${API_PREFIX}/`);
     app.use("*", async (c, next) => {
+      if (isApiPath(c.req.path)) return next();
       if (c.req.method === "OPTIONS") {
         return new Response(null, {
           status: 204,
@@ -180,7 +177,6 @@ export class AppBuilder {
     // ── Per-Request Init Middleware ───────────────────────────────
 
     let envValidated = false;
-    let jwksConfigured = false;
     app.use("*", async (c, next) => {
       if (!envValidated) {
         const result = registry.validateEnv(c.env as unknown as Record<string, unknown>);
@@ -190,20 +186,6 @@ export class AppBuilder {
           }
         }
         envValidated = true;
-      }
-
-      // Builduo JWTs are trusted only when the app is connected to Builduo
-      if (!jwksConfigured && connected(c.env)) {
-        const jwksUrl = (c.env as any).JWKS_URL as string | undefined;
-        if (jwksUrl) {
-          authMiddleware.configureJwks({
-            jwksUrl,
-            issuer: (c.env as any).JWKS_ISSUER,
-            audience: (c.env as any).JWKS_AUDIENCE,
-            apiTokenJwksUrl: (c.env as any).API_TOKEN_JWKS_URL,
-          });
-        }
-        jwksConfigured = true;
       }
 
       // A fresh DB client per request, only when the app has a database
@@ -218,50 +200,17 @@ export class AppBuilder {
       await next();
     });
 
-    // ── External API (Builduo's admin channel, JWKS) ──────────────
+    // ── External API (Builduo's admin channel) ────────────────────
+    // The gateway checks Builduo's admin token and signs the `builduo` principal (v2); a person's
+    // identity is refused here, and the principal is refused everywhere else.
 
     if (features.externalApi) {
-      let jwksAuth: JwksAuthMiddleware | null = null;
-
-      app.use("/api/external/*", async (c, next) => {
-        const env = c.env as CloudflareBindings;
+      app.use(`${API_PREFIX}/external/*`, async (c, next) => {
         // Not connected to Builduo: the admin channel doesn't exist
-        if (!connected(env)) return c.json({ error: "not_found" }, 404);
-        const jwksUrl = (env as any).JWKS_URL as string | undefined;
-
-        if (!jwksUrl) {
-          return c.json(
-            { error: "CONFIGURATION_ERROR", message: "JWKS_URL not configured" },
-            500,
-          );
-        }
-
-        if (!jwksAuth) {
-          // Builduo-only admin channel: user-created API tokens are not accepted here
-          jwksAuth = new JwksAuthMiddleware({
-            jwksUrl,
-            issuer: (env as any).JWKS_ISSUER,
-            audience: (env as any).JWKS_AUDIENCE,
-            apiTokenJwksUrl: (env as any).API_TOKEN_JWKS_URL,
-          });
-        }
-
-        return jwksAuth.middleware()(c, async () => {
-          const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-          if (claims) {
-            const jwksUser: AuthUser = {
-              id: claims.sub,
-              email: (claims.email as string) || "",
-              name: (claims.name as string) || undefined,
-              authSource: "jwks",
-              jwksPermissions: claims.permissions ?? [],
-              projectId: claims.projectId,
-              jwksClaims: claims,
-            };
-            (c as any).set("authUser", jwksUser);
-          }
-          await next();
-        });
+        if (!connected(c.env)) return c.json(apiError("NOT_FOUND", "Not found"), 404);
+        const why = await authenticate(c, BUILDUO_PRINCIPAL);
+        if (why) return c.json(apiError("UNAUTHORIZED", why), 401);
+        await next();
       });
 
       // Liveness for Builduo's deploy checks
@@ -323,9 +272,6 @@ export class AppBuilder {
       });
 
       app.post("/api/external/run-job", async (c) => {
-        const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-        if (!claims) return c.json({ error: "Unauthorized" }, 401);
-
         const parsed = runJobBody.safeParse(await c.req.json().catch(() => null));
         if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
 
@@ -338,19 +284,41 @@ export class AppBuilder {
 
       // Queue-only service names, so Builduo can validate a schedule's handler
       app.get("/api/external/queue-services", async (c) => {
-        const claims = JwksAuthMiddleware.getClaimsFromContext(c);
-        if (!claims) return c.json({ error: "Unauthorized" }, 401);
-
         return c.json({
           services: registry.getQueueServices().map((s) => s.exposure.queue!.name),
         });
       });
     }
 
-    // ── API Routes ────────────────────────────────────────────────
+    // ── API Routes (/api, D39) and their OpenAPI document ──────────
 
-    const apiApp = apiRouter.buildRoutes(contextFromHono);
-    app.route("/", apiApp);
+    app.route("/", httpRouter.build(contextFromHono));
+    // Anything else under /api is ours to answer, in the same envelope
+    app.all(`${API_PREFIX}/*`, (c) => c.json(apiError("NOT_FOUND", `No route ${c.req.method} ${c.req.path}`), 404));
+
+    // Public: the description frontends and code generators read (and Builduo, and the gateway)
+    const documents = new Map<string, Record<string, unknown>>();
+    const serveDocument = (c: Context) => {
+      const env = c.env as Record<string, unknown>;
+      // Builduo sets JWKS_AUDIENCE to the app's URL and BUILDUO_URL to its own origin (the OAuth
+      // server); JWKS_ISSUER, when set, names the issuer exactly. Self-hosted: whatever is set.
+      const issuer =
+        typeof env?.JWKS_ISSUER === "string" && env.JWKS_ISSUER
+          ? env.JWKS_ISSUER
+          : connected(env)
+            ? builduoOrigin(env ?? {}) ?? undefined
+            : undefined;
+      const docEnv = {
+        appUrl: typeof env?.JWKS_AUDIENCE === "string" ? env.JWKS_AUDIENCE : undefined,
+        issuer,
+      };
+      const key = `${docEnv.appUrl ?? ""}\n${docEnv.issuer ?? ""}`;
+      let doc = documents.get(key);
+      if (!doc) documents.set(key, (doc = httpRouter.document(docEnv, config.name ?? "API")));
+      return c.json(doc);
+    };
+    app.get("/openapi.json", serveDocument);
+    app.get("/doc", serveDocument);
 
     // ── Queue Job Dispatch ────────────────────────────────────────
 
@@ -366,28 +334,10 @@ export class AppBuilder {
       app.all(
         "/mcp",
         async (c, next) => {
-          try {
-            const identity = await verifyGatewayRequest(
-              c.req.raw,
-              gatewaySecrets(c.env as unknown as Record<string, unknown>),
-            );
-            const user: AuthUser = {
-              id: identity.id,
-              email: identity.email,
-              name: identity.name || undefined,
-              authSource: "gateway",
-              scopes: identity.scopes,
-              clientId: identity.clientId,
-            };
-            (c as any).set("authUser", user);
-            (c as any).set("tenant", { id: identity.tenant });
-            return next();
-          } catch (err) {
-            if (!(err instanceof GatewayAuthError)) throw err;
-            if (err.code === "NOT_CONFIGURED") console.error(`[mcp] ${err.message}`);
-            // The gateway is the only way in; there is nothing for a client to retry here
-            return c.json({ error: "unauthorized", error_description: err.message }, 401);
-          }
+          const why = await authenticate(c);
+          // The gateway is the only way in; there is nothing for a client to retry here
+          if (why) return c.json({ error: "unauthorized", error_description: why }, 401);
+          return next();
         },
         (c) => mcpAdapter.handleRequest(c),
       );

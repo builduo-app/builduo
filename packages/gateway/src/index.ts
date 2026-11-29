@@ -6,7 +6,8 @@
  *     custom routing, rate limits, tool-call storage).
  */
 export { createGateway, identityFrom, json, AppUnavailableError, PRM_PATH, blockedReply } from './core.js';
-export type { GatewayApp, GatewayOptions, ToolCallsEvent, ToolCallBlock, WaitUntil } from './core.js';
+export type { GatewayApp, GatewayOptions, ToolCallsEvent, ToolCallBlock, WaitUntil, GatewayApiRoute, ApiCallEvent } from './core.js';
+export { matchRoute, originAllowed, corsHeaders, withCors, apiJson, routesFromOpenApi, DEV_ORIGIN, API_TOKEN_KID_PREFIX } from './api.js';
 export {
 	verifyAccessToken,
 	scopesOf,
@@ -23,6 +24,6 @@ export { requiredScopes, missingScopes, hasToolScopes, declaredScopes, heldScope
 export type { ToolScopeMap } from './scopes.js';
 export { toolCallsIn, rpcResponsesIn, toolCallOutcomes } from './logging.js';
 export type { ToolCall, RpcResponse, ToolCallOutcome } from './logging.js';
-export { default as gatewayWorker, gatewayFor, allowedBy, discoverJwksUrl, clearDiscoveryCache, configProblem } from './worker.js';
+export { default as gatewayWorker, gatewayFor, allowedBy, discoverJwksUrl, clearDiscoveryCache, clearRouteCache, configProblem, corsOrigins } from './worker.js';
 export type { GatewayEnv, ToolScopesSetting } from './worker.js';
 export { parseToolScopes } from './worker.js';

@@ -15,6 +15,7 @@ import {
 
 export {
   GATEWAY_HEADERS,
+  BUILDUO_PRINCIPAL,
   SIGNATURE_WINDOW_SECONDS,
   gatewaySignedString,
   signGatewayHeaders,
@@ -34,16 +35,22 @@ export function gatewaySecrets(env: Record<string, unknown> | undefined): string
   return secrets;
 }
 
-/** Verify the gateway's signature on `request` and return the caller. Throws GatewayAuthError. */
+/**
+ * Verify the gateway's signature on `request` and return the caller. Throws GatewayAuthError.
+ * Accepts only a person unless `principal` names the one non-person caller allowed (Builduo's
+ * admin channel passes BUILDUO_PRINCIPAL).
+ */
 export function verifyGatewayRequest(
   request: Request,
   secrets: string[],
   now: number = Date.now(),
+  principal?: string,
 ): Promise<GatewayIdentity> {
   return verifyGatewayHeaders(
     request.headers,
     { method: request.method, path: new URL(request.url).pathname },
     secrets,
     now,
+    principal,
   );
 }

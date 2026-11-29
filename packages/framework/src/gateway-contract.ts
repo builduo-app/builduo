@@ -16,8 +16,13 @@ export const GATEWAY_HEADERS = {
   scopes: "x-builduo-scopes",
   tenant: "x-builduo-tenant",
   clientId: "x-builduo-client-id",
+  /** Set only for a non-person caller (Builduo's admin channel), signed as v2. */
+  principal: "x-builduo-principal",
   signature: "x-builduo-gateway-signature",
 } as const;
+
+/** Builduo itself, calling the app's admin channel (`/api/external/*`). */
+export const BUILDUO_PRINCIPAL = "builduo";
 
 /** Every client-supplied header with this prefix is removed by the gateway. */
 export const GATEWAY_HEADER_PREFIX = "x-builduo-";
@@ -45,11 +50,21 @@ export interface GatewayIdentity {
   clientId: string;
   /** The data scope: the app itself for now. */
   tenant: string;
+  /**
+   * Who is calling when it isn't a person: `builduo` (BUILDUO_PRINCIPAL) on the admin channel.
+   * Absent for a person. Signed as a v2 signature, so a person's (v1) headers can never carry it.
+   */
+  principal?: string;
 }
 
-/** The string the gateway signs. */
-export function gatewaySignedString(t: number, method: string, path: string, h: GatewayHeaderValues): string {
-  return ["v1", String(t), method.toUpperCase(), path, h.userId, h.email, h.name, h.scopes, h.tenant, h.clientId].join("\n");
+/**
+ * The string the gateway signs: v1 for a person; v2 adds the principal as a last line. The
+ * version is part of the string, so a v1 signature can't be replayed as a principal's.
+ */
+export function gatewaySignedString(t: number, method: string, path: string, h: GatewayHeaderValues, principal?: string): string {
+  const fields = [principal ? "v2" : "v1", String(t), method.toUpperCase(), path, h.userId, h.email, h.name, h.scopes, h.tenant, h.clientId];
+  if (principal) fields.push(principal);
+  return fields.join("\n");
 }
 
 export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
@@ -86,7 +101,8 @@ export async function signGatewayHeaders(
     tenant: identity.tenant,
     clientId: identity.clientId,
   };
-  const mac = await hmacSha256Hex(opts.secret, gatewaySignedString(t, opts.method, opts.path, h));
+  const principal = identity.principal || undefined;
+  const mac = await hmacSha256Hex(opts.secret, gatewaySignedString(t, opts.method, opts.path, h, principal));
   return {
     [GATEWAY_HEADERS.userId]: h.userId,
     [GATEWAY_HEADERS.email]: h.email,
@@ -94,14 +110,15 @@ export async function signGatewayHeaders(
     [GATEWAY_HEADERS.scopes]: h.scopes,
     [GATEWAY_HEADERS.tenant]: h.tenant,
     [GATEWAY_HEADERS.clientId]: h.clientId,
-    [GATEWAY_HEADERS.signature]: `t=${t},v1=${mac}`,
+    ...(principal ? { [GATEWAY_HEADERS.principal]: principal } : {}),
+    [GATEWAY_HEADERS.signature]: principal ? `t=${t},v2=${mac}` : `t=${t},v1=${mac}`,
   };
 }
 
 export class GatewaySignatureError extends Error {
   constructor(
     message: string,
-    public readonly code: "MISSING" | "MALFORMED" | "STALE" | "BAD_SIGNATURE" | "NOT_CONFIGURED",
+    public readonly code: "MISSING" | "MALFORMED" | "STALE" | "BAD_SIGNATURE" | "NOT_CONFIGURED" | "WRONG_PRINCIPAL",
   ) {
     super(message);
     this.name = "GatewaySignatureError";
@@ -111,12 +128,16 @@ export class GatewaySignatureError extends Error {
 /**
  * Check the signature on a request's headers (app side) against any of `secrets` (current and,
  * during a rotation, previous) and return the decoded identity. Throws GatewaySignatureError.
+ *
+ * `principal` is who the caller must be: unset (the default), a person, so only a v1 signature is
+ * accepted; set (e.g. BUILDUO_PRINCIPAL), only a v2 signature for exactly that principal.
  */
 export async function verifyGatewayHeaders(
   headers: { get(name: string): string | null },
   request: { method: string; path: string },
   secrets: string[],
   now: number = Date.now(),
+  principal?: string,
 ): Promise<GatewayIdentity> {
   if (secrets.length === 0) throw new GatewaySignatureError("No gateway secret is configured", "NOT_CONFIGURED");
   const get = (name: string) => headers.get(name) ?? "";
@@ -124,8 +145,15 @@ export async function verifyGatewayHeaders(
   const userId = get(GATEWAY_HEADERS.userId);
   if (!signature || !userId) throw new GatewaySignatureError("Missing gateway identity", "MISSING");
 
-  const match = signature.match(/^t=(\d{1,12}),v1=([0-9a-f]{64})$/);
+  const match = signature.match(/^t=(\d{1,12}),(v1|v2)=([0-9a-f]{64})$/);
   if (!match) throw new GatewaySignatureError("Malformed gateway signature", "MALFORMED");
+  const sent = get(GATEWAY_HEADERS.principal);
+  if (principal ? match[2] !== "v2" || sent !== principal : match[2] !== "v1") {
+    throw new GatewaySignatureError(
+      principal ? `Only ${principal} may call this path` : "A person's identity is required here",
+      "WRONG_PRINCIPAL",
+    );
+  }
   const t = Number(match[1]);
   if (Math.abs(Math.floor(now / 1000) - t) > SIGNATURE_WINDOW_SECONDS) {
     throw new GatewaySignatureError("Gateway signature is outside the time window", "STALE");
@@ -139,10 +167,10 @@ export async function verifyGatewayHeaders(
     tenant: get(GATEWAY_HEADERS.tenant),
     clientId: get(GATEWAY_HEADERS.clientId),
   };
-  const message = gatewaySignedString(t, request.method, request.path, h);
+  const message = gatewaySignedString(t, request.method, request.path, h, principal);
   let valid = false;
   for (const secret of secrets) {
-    if (timingSafeEqual(await hmacSha256Hex(secret, message), match[2])) valid = true;
+    if (timingSafeEqual(await hmacSha256Hex(secret, message), match[3])) valid = true;
   }
   if (!valid) throw new GatewaySignatureError("Gateway signature does not verify", "BAD_SIGNATURE");
 
@@ -152,7 +180,15 @@ export async function verifyGatewayHeaders(
   } catch {
     // Keep the raw value; the signature already covered it
   }
-  return { id: userId, email: h.email, name, scopes: h.scopes.split(" ").filter(Boolean), clientId: h.clientId, tenant: h.tenant };
+  return {
+    id: userId,
+    email: h.email,
+    name,
+    scopes: h.scopes.split(" ").filter(Boolean),
+    clientId: h.clientId,
+    tenant: h.tenant,
+    ...(principal ? { principal } : {}),
+  };
 }
 
 // ── Internal paths and queued jobs ──────────────────────────────────

@@ -1,6 +1,7 @@
 /**
  * The invoice tracker's tools. Each person sees only their own invoices: every query is scoped
- * by ctx.tenant and ctx.user. See AGENTS.md for tool() and ctx.
+ * by ctx.tenant and ctx.user. Tools with a `route` are also served under /api for your own
+ * frontend (documented at /openapi.json). See AGENTS.md for tool(), routes and ctx.
  */
 import { z } from "zod";
 import { and, asc, desc, eq, lt } from "drizzle-orm";
@@ -24,6 +25,7 @@ export default defineTools([
       currency: z.string().length(3).default("USD").describe("ISO currency code, e.g. USD or EUR"),
       dueDate: z.iso.date().describe("Due date, YYYY-MM-DD"),
     }),
+    route: { method: "POST", path: "/invoices" },
     handler: async (input, ctx) => {
       const [invoice] = await ctx.db
         .insert(invoices)
@@ -40,6 +42,7 @@ export default defineTools([
       unpaidOnly: z.boolean().default(false).describe("Only invoices not yet paid"),
       limit: z.number().int().min(1).max(100).default(50),
     }),
+    route: { method: "GET", path: "/invoices" },
     handler: async (input, ctx) => {
       const where = input.unpaidOnly ? and(mine(ctx), eq(invoices.paid, false)) : mine(ctx);
       const rows = await ctx.db.select().from(invoices).where(where).orderBy(desc(invoices.createdAt)).limit(input.limit);
@@ -79,6 +82,7 @@ export default defineTools([
     name: "mark_paid",
     description: "Mark one of the caller's invoices as paid.",
     input: z.object({ id: z.uuid().describe("Invoice id from add_invoice or list_invoices") }),
+    route: { method: "POST", path: "/invoices/{id}/paid" },
     handler: async (input, ctx) => {
       const [invoice] = await ctx.db
         .update(invoices)

@@ -55,3 +55,33 @@ test("invoice tools add, list and mark invoices paid, per person", async () => {
   // Someone else sees nothing of it
   assert.deepEqual((await call("ben", "list_invoices")).invoices, []);
 });
+
+/** The same call over HTTP, as the gateway forwards a frontend's request to /api. */
+async function http(user: string, method: string, path: string, body?: unknown) {
+  const headers = await signGatewayHeaders(
+    { id: user, email: `${user}@example.com`, name: user, scopes: [], clientId: "web", tenant: "test" },
+    { secret: SECRET, method, path: path.split("?")[0] },
+  );
+  const res = await app.fetch(
+    new Request(`http://localhost${path}`, {
+      method,
+      headers: { ...headers, ...(body ? { "Content-Type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    }),
+  );
+  return { status: res.status, body: await res.json() };
+}
+
+test("the routes serve the same invoices as the tools, to the same person", async () => {
+  const added = await http("cleo", "POST", "/api/invoices", { client: "Globex", amount: 75, dueDate: "2030-06-30" });
+  assert.equal(added.status, 200);
+  assert.deepEqual((await call("cleo", "list_invoices")).invoices.map((i: { id: string }) => i.id), [added.body.invoice.id]);
+
+  const listed = await http("cleo", "GET", "/api/invoices?unpaidOnly=true");
+  assert.deepEqual(listed.body.invoices.map((i: { client: string }) => i.client), ["Globex"]);
+
+  const paid = await http("cleo", "POST", `/api/invoices/${added.body.invoice.id}/paid`);
+  assert.equal(paid.body.invoice.paid, true);
+  assert.equal((await http("dan", "GET", "/api/invoices")).body.invoices.length, 0);
+  assert.equal((await http("cleo", "POST", "/api/invoices", { client: "" })).body.error, "VALIDATION_ERROR");
+});

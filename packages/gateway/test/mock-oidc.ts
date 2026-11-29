@@ -22,7 +22,12 @@ function b64url(bytes: Uint8Array | string) {
 	return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function mockProvider(issuer = 'https://idp.example.test', defaults: Record<string, unknown> = {}): Promise<MockProvider> {
+export async function mockProvider(
+	issuer = 'https://idp.example.test',
+	defaults: Record<string, unknown> = {},
+	/** A second key set of the same issuer (Builduo's API-token keys): its own JWKS path and RSA kid. */
+	keys: { jwksPath?: string; rsaKid?: string } = {},
+): Promise<MockProvider> {
 	const rsa = (await crypto.subtle.generateKey(
 		{ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
 		true,
@@ -35,9 +40,10 @@ export async function mockProvider(issuer = 'https://idp.example.test', defaults
 		true,
 		['sign', 'verify'],
 	)) as CryptoKeyPair;
-	const rsaJwk = { ...(await crypto.subtle.exportKey('jwk', rsa.publicKey)), kid: 'rsa1', use: 'sig', alg: 'RS256' };
+	const rsaKid = keys.rsaKid ?? 'rsa1';
+	const rsaJwk = { ...(await crypto.subtle.exportKey('jwk', rsa.publicKey)), kid: rsaKid, use: 'sig', alg: 'RS256' };
 	const ecJwk = { ...(await crypto.subtle.exportKey('jwk', ec.publicKey)), kid: 'ec1', use: 'sig', alg: 'ES256' };
-	const jwksUrl = `${issuer}/jwks`;
+	const jwksUrl = `${issuer}${keys.jwksPath ?? '/jwks'}`;
 	const tokenEndpoint = `${issuer}/oauth/token`;
 
 	const provider: MockProvider = {
@@ -50,7 +56,7 @@ export async function mockProvider(issuer = 'https://idp.example.test', defaults
 			const alg = opts.alg ?? 'RS256';
 			const now = Math.floor(Date.now() / 1000);
 			const body = { iss: issuer, sub: 'user-123', exp: now + 3600, iat: now, email: 'ada@example.test', name: 'Ada', ...defaults, ...claims };
-			const input = `${b64url(JSON.stringify({ alg, typ: 'JWT', kid: opts.kid ?? (alg === 'RS256' ? 'rsa1' : 'ec1') }))}.${b64url(JSON.stringify(body))}`;
+			const input = `${b64url(JSON.stringify({ alg, typ: 'JWT', kid: opts.kid ?? (alg === 'RS256' ? rsaKid : 'ec1') }))}.${b64url(JSON.stringify(body))}`;
 			const data = new TextEncoder().encode(input);
 			const sig =
 				alg === 'RS256'

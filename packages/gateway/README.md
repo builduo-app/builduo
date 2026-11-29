@@ -24,6 +24,10 @@ signature and never sees a token. Other paths pass through without client-sent `
 headers; `/__*` paths are never forwarded. The header names keep their original `X-Builduo-`
 prefix: it is the contract both the hosted and the self-hosted gateway sign.
 
+On the API path (`/api`) the gateway does the same checks (token, access lists, scopes) for the
+app's HTTP routes, for a frontend you write yourself. It reads the route table from the app's
+`/openapi.json`, so it knows each route's scopes and which routes are `public` (no sign-in). It
+answers CORS preflights for `CORS_ORIGINS` only. `/api/external` is reserved for Builduo.
 ## Deploy on Cloudflare
 
 ```bash
@@ -49,6 +53,8 @@ access tokens carry your app's URL (`PUBLIC_URL`, or `OIDC_AUDIENCE`) as their a
 | `OIDC_JWKS_URL` | skips OpenID discovery |
 | `OIDC_REQUIRED_SCOPE` | a scope every token must carry |
 | `MCP_PATH` | defaults to `/mcp` |
+| `API_PATH` | where the app's HTTP routes live; defaults to `/api` |
+| `CORS_ORIGINS` | comma-separated browser origins allowed to call the API: exact origins such as `https://app.example.com`, or `http://localhost:*` for development. Never `*`; no cookies |
 | `TENANT` | the data scope the app sees (`ctx.tenant.id`); defaults to `default` |
 | `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS`, `ALLOWED_SUBJECTS` | comma-separated; empty means anyone your provider signs in. Emails count only when the token doesn't say `email_verified: false` |
 | `TOOL_SCOPES` | JSON map of tool name to the scopes it needs, e.g. `{"approve_invoice":["invoices:write"]}` (what `tool({ scopes })` declares). A call outside the token's scopes gets `403 insufficient_scope`; `tools/list` hides it. Unlisted tools need no scope. The framework also checks the signed scopes itself |

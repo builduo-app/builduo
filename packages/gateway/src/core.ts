@@ -5,9 +5,10 @@
  * On the app's MCP path it requires an access token from the configured OpenID provider for
  * this app, removes anything the client could forge and adds identity headers signed with the
  * app's secret, which the framework (or @buildee/gateway-auth) verifies. It serves the app's
- * RFC 9728 protected-resource metadata, pointing MCP clients at the provider. Every other path
- * passes through minus client-sent X-Builduo-* headers, except platform-internal /__* paths,
- * which are never forwarded.
+ * RFC 9728 protected-resource metadata, pointing MCP clients at the provider. The app's HTTP
+ * routes under the API path (D39, `/api`) get the same checks, per-origin CORS and one record per
+ * call; `<api>/external` is Builduo's admin channel. Every other path passes through minus
+ * client-sent X-Builduo-* headers, except platform-internal /__* paths, which are never forwarded.
  *
  * Deployment-specific parts are hooks: which app a request is for (`resolveApp`), extra
  * admission rules such as access lists or rate limits (`admit`), which scopes each tool needs
@@ -15,7 +16,8 @@
  * records (`onToolCalls`). The standalone worker (worker.ts) and Builduo's dispatch worker are
  * both thin deployments of this.
  */
-import { isInternalPath } from './contract.js';
+import { BUILDUO_PRINCIPAL, isInternalPath } from './contract.js';
+import { API_TOKEN_KID_PREFIX, apiJson, asApiError, corsHeaders, matchRoute, peekKid, withCors } from './api.js';
 import { JwksUnavailableError, scopesOf, TokenError, verifyAccessToken, type AccessClaims } from './jwks.js';
 import { applyIdentity, stripClientHeaders } from './signing.js';
 import { toolCallsIn, type ToolCall } from './logging.js';
@@ -35,6 +37,11 @@ export interface GatewayApp {
 	tenant: string;
 	/** Send a request on to the app. */
 	forward(request: Request): Promise<Response>;
+	/**
+	 * The app's HTTP API (D39): its route table and the browser origins allowed to call it. Absent:
+	 * the app publishes no API yet and the API path answers 404 (except Builduo's admin channel).
+	 */
+	api?: { path: string; origins: string[]; routes: GatewayApiRoute[] };
 }
 
 /** Thrown by `resolveApp` when the app's settings can't be read: the gateway answers 503. */
@@ -93,6 +100,65 @@ export interface GatewayOptions<App extends GatewayApp = GatewayApp> {
 	onToolCalls?(event: ToolCallsEvent<App>): Promise<void>;
 	/** Shown in the 401 body. */
 	tokenDescription?: string;
+
+	// ── The API path (D39) ──────────────────────────────────────────
+	/** Where the app's HTTP routes live when `app.api` doesn't say (default `/api`). */
+	apiPath?: string;
+	/**
+	 * Admission for a public route (no token): typically the app's rate limit. A Response refuses
+	 * (translated to the API's error envelope).
+	 */
+	admitPublic?(app: App, request: Request): Promise<Response | null> | Response | null;
+	/**
+	 * Builduo API tokens (`kid` starting `api-token-`), for calls from the developer's own server.
+	 * Verified against their own key set, with `token_use` (default `api`), the app audience and the
+	 * tenant; `allowed` says whether the token id (`jti`) is still active. Unset: such tokens are
+	 * refused like any unknown token.
+	 */
+	apiTokens?: {
+		jwksUrl: string | (() => Promise<string>);
+		tokenUse?: string;
+		allowed(app: App, tokenId: string): boolean;
+	};
+	/**
+	 * Builduo's admin channel, `<apiPath>/external/*`: only a token from the provider's own keys
+	 * with this `token_use` (default `admin`), signed to the app as the `builduo` principal. Unset:
+	 * the channel answers 404.
+	 */
+	admin?: { tokenUse?: string; jwksUrl?: string | (() => Promise<string>) };
+	/** Called after each API request that reached the app on a known route. */
+	onApiCall?(event: ApiCallEvent<App>): Promise<void>;
+}
+
+/** One route of the app's API, from its OpenAPI document. */
+export interface GatewayApiRoute {
+	method: string;
+	/** Full path template, e.g. `/api/invoices/{id}`. */
+	path: string;
+	/** No token needed. */
+	public: boolean;
+	/** The tool this route is the HTTP face of (its metering key). */
+	tool?: string;
+	/** Scopes the route needs, all of them. */
+	scopes: string[];
+}
+
+/** One API request that reached the app (6.6): metadata only, never the concrete path or query. */
+export interface ApiCallEvent<App extends GatewayApp> {
+	app: App;
+	/** The caller's subject; empty on a public route. */
+	sub: string;
+	clientId: string;
+	method: string;
+	/** The route template, `/api/invoices/{id}`. */
+	route: string;
+	/** The metering key: the route's tool, else `<METHOD> <template>`. */
+	tool: string;
+	/** The request's input for opted-in I/O logs only: its JSON body, else its query values. */
+	input: unknown;
+	/** A clone of the app's answer, safe to read. */
+	response: Response;
+	ms: number;
 }
 
 /** Why tool calls are refused, as `blockToolCalls` reports it. */
@@ -125,6 +191,12 @@ export function blockedReply(parsed: unknown, block: ToolCallBlock): Response {
 	return json(200, replies);
 }
 
+/** How a protected path answers a missing or bad token and unavailable keys. */
+interface Refusals {
+	unauthorized(error?: string): Response;
+	unavailable(): Response;
+}
+
 export interface WaitUntil {
 	waitUntil(promise: Promise<unknown>): void;
 }
@@ -134,6 +206,18 @@ export function json(status: number, body: unknown, headers: Record<string, stri
 		status,
 		headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', ...headers },
 	});
+}
+
+/** An API request's input for I/O logs: its JSON body, else its query values. */
+function inputOf(body: ArrayBuffer | null, url: URL): unknown {
+	if (body && body.byteLength) {
+		try {
+			return JSON.parse(new TextDecoder().decode(body));
+		} catch {
+			return null;
+		}
+	}
+	return Object.fromEntries(url.searchParams);
 }
 
 function isMcpPath(path: string, mcpPath: string) {
@@ -218,20 +302,20 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 		});
 	}
 
-	async function handleMcp(request: Request, app: App, url: URL, ctx?: WaitUntil): Promise<Response> {
-		// CORS preflight carries no credentials; the app answers it
-		if (request.method === 'OPTIONS') {
-			const headers = new Headers(request.headers);
-			stripClientHeaders(headers);
-			return app.forward(rebuild(request, headers, null));
-		}
-
+	/** The bearer token in `request`, or null. */
+	function bearerOf(request: Request): string | null {
 		const auth = request.headers.get('authorization') ?? '';
-		if (!auth.toLowerCase().startsWith('bearer ')) return unauthorized(app);
+		return auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : null;
+	}
 
+	/**
+	 * The shared first steps for a person's access token (on /mcp and /api): verify it against the
+	 * provider, check the tenant, then the deployment's admission rules. Claims, or the refusal.
+	 */
+	async function admitAccessToken(request: Request, app: App, token: string, refusal: Refusals): Promise<AccessClaims | Response> {
 		let claims: AccessClaims;
 		try {
-			claims = await verifyAccessToken(auth.slice(7).trim(), {
+			claims = await verifyAccessToken(token, {
 				jwksUrl: typeof options.jwksUrl === 'string' ? options.jwksUrl : await options.jwksUrl(),
 				issuer: options.issuer,
 				audience: audienceFor(app),
@@ -240,16 +324,34 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 				audienceArray: options.audienceArray,
 			});
 		} catch (err) {
-			if (err instanceof JwksUnavailableError) {
-				return json(503, { error: 'temporarily_unavailable', error_description: 'Cannot verify tokens right now' }, { 'Retry-After': '5' });
-			}
-			if (err instanceof TokenError) return unauthorized(app, 'invalid_token');
+			if (err instanceof JwksUnavailableError) return refusal.unavailable();
+			if (err instanceof TokenError) return refusal.unauthorized('invalid_token');
 			throw err;
 		}
-		if (options.tenantClaim && claims[options.tenantClaim] !== app.tenant) return unauthorized(app, 'invalid_token');
-
+		if (options.tenantClaim && claims[options.tenantClaim] !== app.tenant) return refusal.unauthorized('invalid_token');
 		const refused = await options.admit?.(app, claims, request);
-		if (refused) return refused;
+		return refused ?? claims;
+	}
+
+	const mcpRefusals = (app: App): Refusals => ({
+		unauthorized: (error) => unauthorized(app, error),
+		unavailable: () =>
+			json(503, { error: 'temporarily_unavailable', error_description: 'Cannot verify tokens right now' }, { 'Retry-After': '5' }),
+	});
+
+	async function handleMcp(request: Request, app: App, url: URL, ctx?: WaitUntil): Promise<Response> {
+		// CORS preflight carries no credentials; the app answers it
+		if (request.method === 'OPTIONS') {
+			const headers = new Headers(request.headers);
+			stripClientHeaders(headers);
+			return app.forward(rebuild(request, headers, null));
+		}
+
+		const token = bearerOf(request);
+		if (!token) return unauthorized(app);
+		const admitted = await admitAccessToken(request, app, token, mcpRefusals(app));
+		if (admitted instanceof Response) return admitted;
+		const claims = admitted;
 
 		const body = request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer();
 		const map = options.toolScopes?.(app);
@@ -308,6 +410,161 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 		return response;
 	}
 
+	// ── The API path (D39, contract §5.7–5.8) ─────────────────────────
+
+	const apiPathOf = (app: App) => app.api?.path ?? options.apiPath ?? '/api';
+	const underPath = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+	const jwksOf = async (url: string | (() => Promise<string>)) => (typeof url === 'string' ? url : await url());
+
+	function apiUnauthorized(app: App, error?: string) {
+		const meta = `${app.appUrl}${PRM_PATH}`;
+		const challenge = error ? `Bearer error="${error}", resource_metadata="${meta}"` : `Bearer resource_metadata="${meta}"`;
+		return apiJson(401, 'UNAUTHORIZED', options.tokenDescription ?? 'An access token for this app is required', {
+			'WWW-Authenticate': challenge,
+		});
+	}
+
+	const apiRefusals = (app: App): Refusals => ({
+		unauthorized: (error) => apiUnauthorized(app, error),
+		unavailable: () => apiJson(503, 'TEMPORARILY_UNAVAILABLE', 'Cannot verify tokens right now', { 'Retry-After': '5' }),
+	});
+
+	/** A Builduo API token: its own keys, `token_use`, audience, tenant and an active id. */
+	async function admitApiToken(request: Request, app: App, token: string): Promise<AccessClaims | Response> {
+		const cfg = options.apiTokens!;
+		let claims: AccessClaims;
+		try {
+			claims = await verifyAccessToken(token, {
+				jwksUrl: await jwksOf(cfg.jwksUrl),
+				issuer: options.issuer,
+				audience: audienceFor(app),
+				tokenUse: cfg.tokenUse ?? 'api',
+				audienceArray: false,
+				allowNoExpiry: true,
+			});
+		} catch (err) {
+			if (err instanceof JwksUnavailableError) return apiRefusals(app).unavailable();
+			if (err instanceof TokenError) return apiUnauthorized(app, 'invalid_token');
+			throw err;
+		}
+		const jti = typeof claims.jti === 'string' ? claims.jti : '';
+		if (options.tenantClaim && claims[options.tenantClaim] !== app.tenant) return apiUnauthorized(app, 'invalid_token');
+		if (!jti || !cfg.allowed(app, jti)) return apiUnauthorized(app, 'invalid_token');
+		const refused = await options.admit?.(app, claims, request);
+		return refused ?? claims;
+	}
+
+	async function handleApi(request: Request, app: App, url: URL, ctx?: WaitUntil): Promise<Response> {
+		if (!app.api) return apiJson(404, 'NOT_FOUND', 'This app has no API');
+		const cors = corsHeaders(app.api.origins, request.headers.get('origin'));
+		const reply = async (response: Response, refusal = false) =>
+			withCors(refusal && !response.ok ? await asApiError(response) : response, cors);
+
+		// Preflight: answered here, never forwarded or recorded
+		if (request.method === 'OPTIONS') {
+			if (!Object.keys(cors).length) return apiJson(403, 'FORBIDDEN', 'This origin may not call this API');
+			return withCors(new Response(null, { status: 204 }), cors);
+		}
+
+		const route = matchRoute(app.api.routes, request.method, url.pathname);
+		const body = request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer();
+		const headers = new Headers(request.headers);
+
+		const forward = async (sub: string, clientId: string) => {
+			const started = Date.now();
+			const response = await app.forward(rebuild(request, headers, body));
+			const ms = Date.now() - started;
+			if (route && options.onApiCall) {
+				const recording = options
+					.onApiCall({
+						app,
+						sub,
+						clientId,
+						method: request.method.toUpperCase(),
+						route: route.path,
+						tool: route.tool ?? `${route.method.toUpperCase()} ${route.path}`,
+						input: inputOf(body, url),
+						response: response.clone(),
+						ms,
+					})
+					.catch((err) => console.error('[gateway] API call logging failed', err));
+				if (ctx) ctx.waitUntil(recording);
+			}
+			return reply(response);
+		};
+
+		// Public route: no token, no identity; the app's rate limit and the block still apply
+		if (route?.public) {
+			await applyIdentity(headers, null, null);
+			const refused = await options.admitPublic?.(app, request);
+			if (refused) return reply(refused, true);
+			const block = options.blockToolCalls?.(app, { sub: '' } as AccessClaims);
+			if (block) return reply(apiJson(402, block.code, block.message));
+			return forward('', '');
+		}
+
+		const token = bearerOf(request);
+		if (!token) return reply(apiUnauthorized(app));
+		const isApiToken = !!options.apiTokens && (peekKid(token) ?? '').startsWith(API_TOKEN_KID_PREFIX);
+		const admitted = isApiToken ? await admitApiToken(request, app, token) : await admitAccessToken(request, app, token, apiRefusals(app));
+		if (admitted instanceof Response) return reply(admitted, true);
+		const claims = admitted;
+
+		// An API token holds what its creator is granted now; an OAuth token what it carries, narrowed
+		const current = options.currentScopes?.(app, claims);
+		const held = isApiToken ? [...(current ?? [])] : heldScopes(scopesOf(claims), current, options.scope);
+
+		const block = options.blockToolCalls?.(app, claims);
+		if (block) return reply(apiJson(402, block.code, block.message));
+
+		if (route) {
+			const missing = route.scopes.filter((s) => !held.includes(s));
+			if (missing.length) {
+				const wanted = [...new Set([...held, ...missing])].join(' ').replace(/["\\]/g, '');
+				return reply(
+					apiJson(403, 'INSUFFICIENT_SCOPE', `${request.method.toUpperCase()} ${route.path} needs ${missing.join(', ')}, which you haven't been granted for this app`, {
+						'WWW-Authenticate': `Bearer error="insufficient_scope", scope="${wanted}", resource_metadata="${app.appUrl}${PRM_PATH}"`,
+					}),
+				);
+			}
+		}
+
+		const identity = identityFrom(claims, app, options.tenantClaim, held);
+		if (isApiToken) identity.clientId = `api-token:${claims.jti}`;
+		await applyIdentity(headers, identity, { secret: app.secrets[0], method: request.method, path: url.pathname });
+		return forward(claims.sub, identity.clientId);
+	}
+
+	/** Builduo's admin channel: Builduo's own token only, signed as the `builduo` principal. */
+	async function handleAdmin(request: Request, app: App, url: URL): Promise<Response> {
+		const noCors = (response: Response) => withCors(response, {});
+		if (!options.admin) return apiJson(404, 'NOT_FOUND', 'Not found');
+		const token = bearerOf(request);
+		if (!token || (peekKid(token) ?? '').startsWith(API_TOKEN_KID_PREFIX)) return apiJson(401, 'UNAUTHORIZED', 'Builduo only');
+		let claims: AccessClaims;
+		try {
+			claims = await verifyAccessToken(token, {
+				jwksUrl: await jwksOf(options.admin.jwksUrl ?? options.jwksUrl),
+				issuer: options.issuer,
+				audience: audienceFor(app),
+				tokenUse: options.admin.tokenUse ?? 'admin',
+				audienceArray: false,
+			});
+		} catch (err) {
+			if (err instanceof JwksUnavailableError) return apiRefusals(app).unavailable();
+			if (err instanceof TokenError) return apiJson(401, 'UNAUTHORIZED', 'Builduo only');
+			throw err;
+		}
+		const body = request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer();
+		const headers = new Headers(request.headers);
+		await applyIdentity(
+			headers,
+			{ id: claims.sub, email: '', name: '', scopes: [], clientId: '', tenant: app.tenant, principal: BUILDUO_PRINCIPAL },
+			{ secret: app.secrets[0], method: request.method, path: url.pathname },
+		);
+		return noCors(await app.forward(rebuild(request, headers, body)));
+	}
+
 	return {
 		async fetch(request: Request, ctx?: WaitUntil): Promise<Response> {
 			const url = new URL(request.url);
@@ -330,6 +587,10 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 			if (url.pathname === PRM_PATH || url.pathname.startsWith(`${PRM_PATH}/`)) return metadata(app);
 
 			if (isMcpPath(url.pathname, app.mcpPath)) return handleMcp(request, app, url, ctx);
+
+			const apiPath = apiPathOf(app);
+			if (underPath(url.pathname, `${apiPath}/external`)) return handleAdmin(request, app, url);
+			if (underPath(url.pathname, apiPath)) return handleApi(request, app, url, ctx);
 
 			// Other paths: the app's own routes and auth
 			const headers = new Headers(request.headers);

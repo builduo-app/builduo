@@ -3,7 +3,7 @@
  * Project Export Script
  *
  * Exports a full project manifest as JSON including:
- * - Modules with their services (API/OpenAPI, MCP, queues, cron jobs)
+ * - Modules with their services (MCP, queues, cron jobs)
  * - Package dependencies (runtime + dev)
  * - Environment variables (.dev.vars.example + module-declared env)
  * - Cloudflare bindings (R2, DO, queues, AI, crons)
@@ -84,33 +84,6 @@ function parseObjectLiteral(raw: string): Record<string, any> {
 function extractFieldsManually(raw: string): Record<string, any> {
   const result: Record<string, any> = {};
 
-  // Extract api block
-  const apiMatch = raw.match(/api\s*:\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/);
-  if (apiMatch) {
-    result.api = {};
-    const apiBlock = apiMatch[1];
-    const path = apiBlock.match(/path\s*:\s*["']([^"']+)["']/);
-    const method = apiBlock.match(/method\s*:\s*["']([^"']+)["']/);
-    const desc = apiBlock.match(/description\s*:\s*["']([^"']+)["']/);
-    const auth = apiBlock.match(/auth\s*:\s*(true|false)/);
-    const perm = apiBlock.match(/permission\s*:\s*["']([^"']+)["']/);
-    const transport = apiBlock.match(/transport\s*:\s*["']([^"']+)["']/);
-    const tagsMatch = apiBlock.match(/tags\s*:\s*\[([^\]]*)\]/);
-
-    if (path) result.api.path = path[1];
-    if (method) result.api.method = method[1];
-    if (desc) result.api.description = desc[1];
-    if (auth) result.api.auth = auth[1] === "true";
-    if (perm) result.api.permission = perm[1];
-    if (transport) result.api.transport = transport[1];
-    if (tagsMatch) {
-      result.api.tags = tagsMatch[1]
-        .split(",")
-        .map((t: string) => t.trim().replace(/["']/g, ""))
-        .filter(Boolean);
-    }
-  }
-
   // Extract mcp block
   const mcpMatch = raw.match(/mcp\s*:\s*\{([^}]+)\}/);
   if (mcpMatch) {
@@ -144,106 +117,6 @@ function extractFieldsManually(raw: string): Record<string, any> {
   }
 
   return result;
-}
-
-/**
- * Extract Zod schema shape from source code for a given schema variable.
- * Returns a simplified JSON Schema representation.
- */
-function extractZodSchema(source: string, schemaType: "inputSchema" | "outputSchema"): Record<string, any> {
-  // Match: inputSchema: z.object({ ... }) or const inputSchema = z.object({ ... })
-  const patterns = [
-    new RegExp(`${schemaType}\\s*:\\s*z\\.object\\(\\{`, "m"),
-    new RegExp(`const\\s+${schemaType}\\s*=\\s*z\\.object\\(\\{`, "m"),
-  ];
-
-  let startIdx = -1;
-  for (const pat of patterns) {
-    const m = pat.exec(source);
-    if (m) {
-      startIdx = m.index + m[0].length - 1; // point at the opening {
-      break;
-    }
-  }
-
-  if (startIdx === -1) return { type: "object" };
-
-  // Find matching closing brace
-  let depth = 0;
-  let end = startIdx;
-  for (let i = startIdx; i < source.length; i++) {
-    if (source[i] === "{") depth++;
-    else if (source[i] === "}") depth--;
-    if (depth === 0) {
-      end = i + 1;
-      break;
-    }
-  }
-
-  const block = source.slice(startIdx, end);
-  return parseZodObjectBlock(block);
-}
-
-function parseZodObjectBlock(block: string): Record<string, any> {
-  const properties: Record<string, any> = {};
-  const required: string[] = [];
-
-  // Match field definitions: fieldName: z.type(...)
-  const fieldPattern = /(\w+)\s*:\s*z\.(\w+)\(([^)]*)\)([^,}\n]*)/g;
-  let match;
-
-  while ((match = fieldPattern.exec(block)) !== null) {
-    const [, name, type, args, chain] = match;
-    const isOptional = chain.includes(".optional()") || chain.includes(".default(");
-    const isNullable = chain.includes(".nullable()");
-
-    let jsonType: any = { type: zodTypeToJsonType(type) };
-
-    if (type === "enum") {
-      const enumVals = args.match(/\[([^\]]+)\]/);
-      if (enumVals) {
-        jsonType = {
-          type: "string",
-          enum: enumVals[1].split(",").map((v: string) => v.trim().replace(/["']/g, "")),
-        };
-      }
-    }
-
-    if (type === "array") {
-      jsonType = { type: "array", items: { type: "object" } };
-    }
-
-    if (type === "object") {
-      jsonType = { type: "object" };
-    }
-
-    if (type === "record") {
-      jsonType = { type: "object", additionalProperties: true };
-    }
-
-    if (isNullable) jsonType.nullable = true;
-
-    properties[name] = jsonType;
-    if (!isOptional) required.push(name);
-  }
-
-  return {
-    type: "object",
-    properties,
-    ...(required.length ? { required } : {}),
-  };
-}
-
-function zodTypeToJsonType(zodType: string): string {
-  switch (zodType) {
-    case "string": return "string";
-    case "number": return "number";
-    case "boolean": return "boolean";
-    case "array": return "array";
-    case "object": return "object";
-    case "record": return "object";
-    default: return "string";
-  }
 }
 
 // ── Module Config Parser ────────────────────────────────────────────
@@ -322,16 +195,6 @@ function parseModuleConfig(source: string, dir: string): ModuleInfo | null {
 interface ServiceExport {
   name: string;
   file: string;
-  api?: {
-    path: string;
-    method: string;
-    description?: string;
-    tags?: string[];
-    transport?: string;
-    auth?: boolean;
-    permission?: string;
-  };
-  openapi?: Record<string, any>;
   mcp?: { name: string; description: string };
   queue?: { name: string; batchSize?: number; retries?: number };
   schedule?: { cron: string };
@@ -342,57 +205,15 @@ function parseServiceFile(source: string, filePath: string): ServiceExport | nul
   if (!exposure) return null;
 
   const fileName = filePath.split("/").pop()?.replace(".ts", "") ?? "unknown";
-  const name = exposure.mcp?.name ?? exposure.api?.path?.split("/").pop() ?? fileName;
+  const name = exposure.mcp?.name ?? fileName;
 
   const result: ServiceExport = { name, file: filePath };
 
-  if (exposure.api) {
-    result.api = exposure.api;
-    result.openapi = buildOpenApiOperation(source, exposure.api, fileName);
-  }
   if (exposure.mcp) result.mcp = exposure.mcp;
   if (exposure.queue) result.queue = exposure.queue;
   if (exposure.schedule) result.schedule = exposure.schedule;
 
   return result;
-}
-
-function buildOpenApiOperation(
-  source: string,
-  api: ServiceExport["api"] & {},
-  operationId: string,
-): Record<string, any> {
-  const inputSchema = extractZodSchema(source, "inputSchema");
-  const outputSchema = extractZodSchema(source, "outputSchema");
-
-  const op: Record<string, any> = {
-    operationId,
-    method: api.method,
-    path: api.path,
-    summary: api.description,
-    tags: api.tags,
-    responses: {
-      "200": {
-        description: "Successful response",
-        content: { "application/json": { schema: outputSchema } },
-      },
-    },
-  };
-
-  if (["POST", "PUT", "PATCH"].includes(api.method)) {
-    const hasFields = Object.keys(inputSchema.properties ?? {}).length > 0;
-    if (hasFields) {
-      op.requestBody = {
-        content: { "application/json": { schema: inputSchema } },
-      };
-    }
-  }
-
-  if (api.auth) {
-    op.security = [{ bearerAuth: [] }];
-  }
-
-  return op;
 }
 
 // ── Discovery ───────────────────────────────────────────────────────
@@ -535,29 +356,6 @@ function readFeatures(): Record<string, boolean> {
 
 // ── Aggregate ───────────────────────────────────────────────────────
 
-/** Modules excluded from the public OpenAPI spec */
-const HIDDEN_MODULES = new Set(["external"]);
-
-function buildOpenApiSpec(modules: ModuleExport[]) {
-  const paths: Record<string, Record<string, unknown>> = {};
-
-  for (const mod of modules) {
-    if (HIDDEN_MODULES.has(mod.name)) continue;
-    for (const svc of mod.services) {
-      if (!svc.openapi) continue;
-      const { path, method, ...rest } = svc.openapi;
-      if (!paths[path]) paths[path] = {};
-      paths[path][method.toLowerCase()] = rest;
-    }
-  }
-
-  return {
-    openapi: "3.0.3",
-    info: { title: "my-buildee-app API", version: "1.0.0" },
-    paths,
-  };
-}
-
 function collectMcpTools(modules: ModuleExport[]) {
   const tools: { name: string; description: string }[] = [];
   for (const mod of modules) {
@@ -587,7 +385,6 @@ function main() {
   const outFile = outIdx !== -1 ? args[outIdx + 1] : undefined;
 
   const modules = discoverModules();
-  const publicModules = modules.filter((m) => !HIDDEN_MODULES.has(m.name));
   const packages = readPackageJson();
   const env = collectEnv(modules);
   const cloudflare = readWranglerConfig();
@@ -596,11 +393,10 @@ function main() {
     name: "my-buildee-app",
     generatedAt: new Date().toISOString(),
     features: readFeatures(),
-    modules: publicModules,
+    modules,
     packages,
     env,
     cloudflare,
-    openapi: buildOpenApiSpec(modules),
     mcp: { tools: collectMcpTools(modules) },
   };
 

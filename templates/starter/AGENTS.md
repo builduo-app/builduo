@@ -302,11 +302,59 @@ fills it in instead of the model asking). `customHtml` replaces the generated vi
 `<form data-submit-tool="tool_name">` and `<button data-action='{"tool":"x","args":{}}'>`.
 File uploads need a form-mode UI with `<input type="file">`: models can't send binary input.
 
+## HTTP routes for your own frontend
+Apps can be the backend of the developer's own frontend (a website or mobile app). Add `route` to
+a tool and it is also served at `/api<path>`: same handler, input and output schemas, scopes and
+`ctx.user` as the tool.
+```ts
+tool({
+  name: "list_invoices",
+  description: "List the caller's invoices",
+  input: z.object({ status: z.enum(["open", "paid"]).optional() }),
+  route: { method: "GET", path: "/invoices" }, // served at /api/invoices
+  handler: async (input, ctx) => listMine(ctx, input.status),
+});
+```
+- Write paths WITHOUT `/api`. Every `{param}` segment (`/invoices/{id}/paid`) must be a field of `input`.
+- GET inputs come from the query string (numbers and booleans are parsed). POST, PUT and PATCH
+  inputs come from a JSON body, or multipart with `contentType: "multipart"`.
+- HTTP-only endpoints, such as webhooks, use `route({ name, description, method, path, public?,
+  scopes?, input, output?, handler })`. `public: true` needs no sign-in: check the caller yourself
+  (for example a webhook secret header). `ctx.user` is undefined there, and public calls are still
+  rate-limited and billed. Only `route()` can be public; tools can't.
+- `/api/external` is reserved for Builduo. Two routes can't share a method and path, and names
+  (tools and routes together) must be unique. A bad route stops the app from starting, with a message naming it (run_check catches it).
+- Every app serves a public OpenAPI 3.1 document at `/openapi.json` (alias `/doc`): servers, the
+  OAuth scheme, a stable `operationId` per route (the tool or route name in camelCase, such as
+  `listInvoices`) and one error envelope `{ error, message, details? }` with these codes:
+  VALIDATION_ERROR 400, UNAUTHORIZED 401, USAGE_LIMIT_REACHED and PROJECT_PAUSED 402, FORBIDDEN and
+  INSUFFICIENT_SCOPE 403, NOT_FOUND 404, RATE_LIMITED 429, INTERNAL_ERROR 500. Give that URL to a
+  frontend agent or code generator. It is `openapiUrl` in `get_project` and `get_project_context`,
+  and in the dashboard's Connect tab.
+- Sign-in for a frontend: the developer registers it (name, redirect URLs, allowed origins) in the
+  Connect tab, "Frontends" section, or with the MCP tools `add_frontend`, `update_frontend` and
+  `remove_frontend`. The frontend uses Builduo-hosted OAuth: authorization code with PKCE (S256),
+  the frontend's client id, and `resource` set to the app URL on both the authorize and the token
+  request. It calls `/api/*` with `Authorization: Bearer <access token>`. Refresh tokens rotate.
+  Sign out with `POST <builduo>/oauth/revoke`. CORS allows exact registered origins (plus
+  `http://localhost:*` for development), never `*`, and uses no cookies.
+- Calls from the developer's own server use a Builduo API token (created in the dashboard). The
+  gateway checks it and the call acts as the token's creator.
+- The gateway applies access mode, scopes, rate limits and usage limits to `/api` like it does to
+  `/mcp`. Every API call that reaches the app is billed as a call.
+- `buildee dev` signs the test user on `/api` too and allows any localhost origin.
+### Keep the API compatible
+Services with a route back a frontend that is already deployed. Compatible changes: add routes,
+add optional input fields, add response fields. Breaking changes: removing or renaming a route or
+a response field, changing a field's type, making an input required, removing an enum value, or
+renaming a tool or route (that changes its `operationId`). Don't make a breaking change unless the
+person asked for one; if they did, say so and explain what will stop working. This is a rule for
+you to follow. Builduo doesn't check it on deploy yet.
 ## Growing beyond one file
 
 `src/tools.ts` can import helpers from other files, and tools can be split into `src/tools/*.ts`
-files whose arrays you spread into one `defineTools([...])`. For REST routes, cron jobs and queue
-workers, use modules:
+files whose arrays you spread into one `defineTools([...])`. For an HTTP API, use `route` on a tool
+(above). For cron jobs and queue workers, use modules:
 
 ```
 src/modules/<name>/
@@ -322,7 +370,7 @@ export const nightlyReport = defineService({
   inputSchema: z.object({}),
   outputSchema: z.object({ sent: z.number() }),
   exposure: {
-    // any of: mcp: { name, description }, api: { path, method, auth? }, schedule: { cron }, queue: { name }
+    // any of: mcp: { name, description }, schedule: { cron }, queue: { name }
     schedule: { cron: "0 7 * * *" },
   },
   handler: async (ctx, input) => ({ sent: 0 }), // note: (ctx, input) for services
@@ -339,8 +387,8 @@ Cron and queue runs have no `ctx.user`.
 
 ## How people reach the app
 
-- `/mcp` is only reachable through the Builduo gateway, which runs OAuth with the client, checks
-  the app's access settings (owner only by default) and adds signed identity headers. The
+- `/mcp` and `/api` are only reachable through the Builduo gateway, which runs OAuth with the
+  client, checks the app's access settings (owner only by default) and adds signed identity headers. The
   framework verifies them and fills `ctx.user` and `ctx.tenant`. Never read identity from request
   headers, input or anything else.
 - The app has no accounts, login pages, roles or permissions. Don't add any.
@@ -377,5 +425,10 @@ A failing test blocks the deploy, with the test's file, name and message.
 - Throw `Error`s with messages a person can act on; log unexpected failures with `console.error`.
 - No `process.env`, no `env.*` bindings, no raw `fetch` to Builduo: use `ctx`.
 - No secrets in code, comments, tests or `wrangler.jsonc`.
-- Don't edit `AGENTS.md`, `CLAUDE.md`, `.env*` or `.dev.vars`.
+- Don't edit `AGENTS.md`, `CLAUDE.md`, `.env*`, `.dev.vars`, key files or the bindings in
+  `wrangler.jsonc`: Builduo refuses those changes from every writer.
+- Every deploy runs the same check: typecheck, lint errors, a stub scan and loading the app's
+  tools. A handler that only returns a constant, is empty, or only throws "not implemented" is a
+  stub and blocks the deploy. If a constant result is really intended (a version or ping tool),
+  put the comment `buildee-allow-constant` inside the handler.
 - Only Workers-compatible packages (no native modules, no filesystem, no child processes).

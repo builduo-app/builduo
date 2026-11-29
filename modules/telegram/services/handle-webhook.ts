@@ -1,11 +1,11 @@
-import { defineService, ServiceError } from "@buildee/framework";
+import { route, ServiceError } from "@buildee/framework";
 import { z } from "zod";
 import { webhookCallback } from "grammy";
 import { createBot } from "../telegram-client.js";
 
 /**
  * Receive and validate incoming Telegram webhook updates using grammY.
- * Exposed as a public API endpoint (auth: false) — Telegram servers
+ * A public route (no sign-in): Telegram servers
  * must be able to reach it without authentication.
  * The handler validates the secret token header instead.
  *
@@ -13,8 +13,13 @@ import { createBot } from "../telegram-client.js";
  * register command/message handlers on the bot in telegram-client.ts
  * or extend this service to attach handlers before processing.
  */
-export const handleWebhook = defineService({
-  inputSchema: z
+export const handleWebhook = route({
+  name: "telegram_webhook",
+  description: "Receive Telegram webhook updates",
+  public: true,
+  method: "POST",
+  path: "/telegram/webhook",
+  input: z
     .object({
       update_id: z.number(),
       message: z
@@ -37,20 +42,11 @@ export const handleWebhook = defineService({
         .optional(),
     })
     .passthrough(),
-  outputSchema: z.object({
+  output: z.object({
     success: z.boolean(),
     updateId: z.number(),
   }),
-  exposure: {
-    api: {
-      path: "/api/telegram/webhook",
-      method: "POST",
-      description: "Receive Telegram webhook updates",
-      tags: ["telegram"],
-      auth: false,
-    },
-  },
-  handler: async (ctx, input) => {
+  handler: async (input, ctx) => {
     const secret = (ctx.env as Record<string, string>).TELEGRAM_WEBHOOK_SECRET;
     const headerValue = ctx.request?.headers.get(
       "X-Telegram-Bot-Api-Secret-Token",

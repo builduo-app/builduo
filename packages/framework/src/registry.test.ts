@@ -44,12 +44,12 @@ describe("ModuleRegistry", () => {
       expect(registry.getServices().get("tasks.create_task")).toBe(svc);
     });
 
-    it("indexes services by qualified ID using api.path", () => {
+    it("indexes services by qualified ID using http.name", () => {
       const registry = new ModuleRegistry();
-      const svc = makeService({ api: { path: "/api/items", method: "GET" } });
+      const svc = makeService({ http: { name: "get_api_items", path: "/api/items", method: "GET", description: "d" } });
       registry.register(makeModule({ name: "items", services: [svc] }));
 
-      expect(registry.getServices().get("items.get-api-items")).toBe(svc);
+      expect(registry.getServices().get("items.get_api_items")).toBe(svc);
     });
 
     it("indexes services by qualified ID using queue.name", () => {
@@ -62,18 +62,18 @@ describe("ModuleRegistry", () => {
   });
 
   describe("filter methods", () => {
-    it("getApiServices returns only services with api exposure", () => {
+    it("getHttpServices returns only services with an http route", () => {
       const registry = new ModuleRegistry();
-      const apiSvc = makeService({ api: { path: "/a", method: "GET" } });
+      const apiSvc = makeService({ http: { name: "get_a", path: "/a", method: "GET", description: "d" } });
       const mcpSvc = makeService({ mcp: { name: "t", description: "d" } });
       registry.register(makeModule({ services: [apiSvc, mcpSvc] }));
 
-      expect(registry.getApiServices()).toEqual([apiSvc]);
+      expect(registry.getHttpServices()).toEqual([apiSvc]);
     });
 
     it("getMcpServices returns only services with mcp exposure", () => {
       const registry = new ModuleRegistry();
-      const apiSvc = makeService({ api: { path: "/a", method: "GET" } });
+      const apiSvc = makeService({ http: { name: "get_a", path: "/a", method: "GET", description: "d" } });
       const mcpSvc = makeService({ mcp: { name: "t", description: "d" } });
       registry.register(makeModule({ services: [apiSvc, mcpSvc] }));
 
@@ -83,7 +83,7 @@ describe("ModuleRegistry", () => {
     it("getScheduledServices returns only services with schedule exposure", () => {
       const registry = new ModuleRegistry();
       const cronSvc = makeService({ schedule: { cron: "*/5 * * * *" } });
-      const apiSvc = makeService({ api: { path: "/b", method: "POST" } });
+      const apiSvc = makeService({ http: { name: "post_b", path: "/b", method: "POST", description: "d" } });
       registry.register(makeModule({ services: [cronSvc, apiSvc] }));
 
       expect(registry.getScheduledServices()).toEqual([cronSvc]);
@@ -92,7 +92,7 @@ describe("ModuleRegistry", () => {
     it("getQueueServices returns only services with queue exposure", () => {
       const registry = new ModuleRegistry();
       const qSvc = makeService({ queue: { name: "q1" } });
-      const apiSvc = makeService({ api: { path: "/c", method: "GET" } });
+      const apiSvc = makeService({ http: { name: "get_c", path: "/c", method: "GET", description: "d" } });
       registry.register(makeModule({ services: [qSvc, apiSvc] }));
 
       expect(registry.getQueueServices()).toEqual([qSvc]);
@@ -101,12 +101,12 @@ describe("ModuleRegistry", () => {
     it("returns services with dual exposure in both filters", () => {
       const registry = new ModuleRegistry();
       const dual = makeService({
-        api: { path: "/api/email", method: "POST" },
+        http: { name: "post_api_email", path: "/api/email", method: "POST", description: "d" },
         queue: { name: "email-queue" },
       });
       registry.register(makeModule({ services: [dual] }));
 
-      expect(registry.getApiServices()).toEqual([dual]);
+      expect(registry.getHttpServices()).toEqual([dual]);
       expect(registry.getQueueServices()).toEqual([dual]);
     });
   });

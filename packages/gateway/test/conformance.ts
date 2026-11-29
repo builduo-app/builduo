@@ -87,7 +87,8 @@ export function gatewayConformance(target: ConformanceTarget, { describe, it, ex
 
 		it('passes other paths through with the app auth intact but without client X-Builduo-* headers', async () => {
 			target.setAppResponse(() => new Response('ok'));
-			const res = await target.call('/api/things', {
+			// Not /api: since D39 that path is protected like /mcp (api.test.ts)
+			const res = await target.call('/pages/things', {
 				headers: { Authorization: 'Bearer app-own-token', 'X-Builduo-User-Id': 'spoofed', Cookie: 'a=b' },
 			});
 			expect(res.status).toBe(200);

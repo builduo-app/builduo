@@ -40,19 +40,9 @@ export class ModuleRegistry {
     return this.services;
   }
 
-  /** Get services exposed as API endpoints */
-  getApiServices(): ServiceDefinition[] {
-    return [...this.services.values()].filter((s) => s.exposure.api != null);
-  }
-
-  /** Get API services with their parent module name */
-  getApiServicesWithModule(): { module: string; service: ServiceDefinition }[] {
-    return [...this.services.entries()]
-      .filter(([, s]) => s.exposure.api != null)
-      .map(([qualifiedId, service]) => ({
-        module: qualifiedId.split(".")[0],
-        service,
-      }));
+  /** Get services served as HTTP routes under /api (`tool({ route })`, `route()`) */
+  getHttpServices(): ServiceDefinition[] {
+    return [...this.services.values()].filter((s) => s.exposure.http != null);
   }
 
   /** Get services exposed as MCP tools */
@@ -119,16 +109,14 @@ export class ModuleRegistry {
 
 /**
  * Derive a human-readable service name from a ServiceDefinition.
- * Priority: mcp.name > api.path > queue.name > "service-<index>"
+ * Priority: mcp.name > http.name > queue.name > schedule
  */
 function deriveServiceName(service: ServiceDefinition): string {
   if (service.exposure.mcp) {
     return service.exposure.mcp.name;
   }
-  if (service.exposure.api) {
-    // Turn "POST /api/tasks" into "post-api-tasks"
-    const method = service.exposure.api.method.toLowerCase();
-    return `${method}-${service.exposure.api.path.replace(/^\//, "").replace(/\//g, "-")}`;
+  if (service.exposure.http) {
+    return service.exposure.http.name;
   }
   if (service.exposure.queue) {
     return service.exposure.queue.name;

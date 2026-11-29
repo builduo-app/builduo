@@ -5,7 +5,7 @@ import type { Context } from "hono";
 import type { ModuleRegistry } from "./registry.js";
 import type { ServiceContext, ServiceDefinition } from "./types.js";
 import { generateMcpAppHtml } from "./mcp-app-html.js";
-import { AuthMiddleware, type AuthUser } from "./auth.js";
+import { userFromContext, type AuthUser } from "./auth.js";
 
 export type { McpHttpHandler };
 
@@ -52,7 +52,7 @@ export class McpServerAdapter {
    * request concern on CF Workers.
    */
   private buildFactory(c: Context): McpServerFactory {
-    const services = this.services.filter((s) => callableBy(AuthMiddleware.getUserFromContext(c), s));
+    const services = this.services.filter((s) => callableBy(userFromContext(c), s));
     const createCtx = this.createContext;
     return () => {
       const server = new McpServer({ name: "buildee-mcp", version: "1.0.0" });
@@ -64,8 +64,8 @@ export class McpServerAdapter {
         const customHtml = mcp.ui?.customHtml;
         const resourceUri = isApp ? `ui://${mcp.name}/app.html` : undefined;
 
-        // Detect file-accepting tools from API contentType
-        const acceptsFile = service.exposure.api?.contentType === "multipart";
+        // Detect file-accepting tools from their route's contentType
+        const acceptsFile = service.exposure.http?.contentType === "multipart";
 
         // Build _meta object: ui metadata + file flag
         const meta: Record<string, unknown> = {};

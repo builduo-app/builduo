@@ -20,13 +20,18 @@
  *   TOOL_SCOPES             optional. JSON: the scopes each tool needs, e.g. {"approve_invoice":["invoices:write"]}
  *                           (what `tool({ scopes })` declares). Calls outside the token's scopes get 403
  *                           insufficient_scope; tools/list hides them. Tools not listed need no scope.
- *   LOG_TOOL_CALLS          optional. `true` logs one JSON line per tool call (no inputs or outputs).
+ *   LOG_TOOL_CALLS          optional. `true` logs one JSON line per tool call and API call (no inputs or outputs).
+ *   API_PATH                optional. Where the app's HTTP routes live (D39); defaults to `/api`. They
+ *                           are guarded like MCP_PATH; the route table comes from the app's /openapi.json.
+ *   CORS_ORIGINS            optional. Comma-separated browser origins allowed to call the API
+ *                           (`https://app.example.com`, or `http://localhost:*` for development).
  *   BUILDUO_GATEWAY_SECRET  secret, required. Shared with the app, which verifies the signature.
  *                           (The header contract keeps its original X-Builduo-* names.)
  *   APP                     service binding to the app's worker, or
  *   UPSTREAM_URL            the app's URL when it runs elsewhere (e.g. @buildee/node).
  */
-import { createGateway, json, type GatewayApp } from './core.js';
+import { AppUnavailableError, createGateway, json, type GatewayApp, type GatewayApiRoute } from './core.js';
+import { DEV_ORIGIN, routesFromOpenApi } from './api.js';
 import { JwksUnavailableError, type AccessClaims } from './jwks.js';
 import { toolCallOutcomes } from './logging.js';
 import type { ToolScopeMap } from './scopes.js';
@@ -44,6 +49,8 @@ export interface GatewayEnv {
 	ALLOWED_SUBJECTS?: string;
 	TOOL_SCOPES?: string;
 	LOG_TOOL_CALLS?: string;
+	API_PATH?: string;
+	CORS_ORIGINS?: string;
 	BUILDUO_GATEWAY_SECRET?: string;
 	APP?: { fetch(request: Request): Promise<Response> };
 	UPSTREAM_URL?: string;
@@ -120,10 +127,31 @@ export function parseToolScopes(value: string | undefined): ToolScopesSetting {
 	return { ok: true, map };
 }
 
+/** CORS_ORIGINS as a list (exact origins, case kept; the dev entry as is). */
+export function corsOrigins(env: GatewayEnv): string[] {
+	return (env.CORS_ORIGINS ?? '')
+		.split(',')
+		.map((v) => v.trim().replace(/\/+$/, ''))
+		.filter(Boolean);
+}
+
+function originProblem(origin: string): boolean {
+	if (origin === DEV_ORIGIN) return false;
+	try {
+		const url = new URL(origin);
+		return (url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin;
+	} catch {
+		return true;
+	}
+}
+
 /** What's missing from the configuration, or null when it's complete. */
 export function configProblem(env: GatewayEnv): string | null {
 	const scopes = parseToolScopes(env.TOOL_SCOPES);
 	if (!scopes.ok) return scopes.error;
+	const bad = corsOrigins(env).find(originProblem);
+	if (bad) return `CORS_ORIGINS has "${bad}": use exact origins like https://app.example.com (no paths, no wildcards except ${DEV_ORIGIN})`;
+	if (env.API_PATH && (!env.API_PATH.startsWith('/') || env.API_PATH.length < 2)) return 'API_PATH must start with / (e.g. /api)';
 	if (!env.OIDC_ISSUER) return 'OIDC_ISSUER is not set';
 	if (!env.BUILDUO_GATEWAY_SECRET || env.BUILDUO_GATEWAY_SECRET.length < 32) return 'BUILDUO_GATEWAY_SECRET is missing or shorter than 32 characters';
 	if (!env.APP && !env.UPSTREAM_URL) return 'set an APP service binding or UPSTREAM_URL';
@@ -139,22 +167,61 @@ function upstream(env: GatewayEnv) {
 	};
 }
 
+const ROUTES_TTL_MS = 60_000;
+const routeTables = new Map<string, { at: number; routes: GatewayApiRoute[] }>();
+
+export function clearRouteCache() {
+	routeTables.clear();
+}
+
+/**
+ * The app's route table, from its /openapi.json (cached per isolate for a minute). A tool's own
+ * TOOL_SCOPES apply to its route too, as they do to the tool. Throws AppUnavailableError (503)
+ * when the document can't be read: the API is never opened without its table.
+ */
+async function routesOf(env: GatewayEnv, appUrl: string, apiPath: string, map: ToolScopeMap | null, now = Date.now()): Promise<GatewayApiRoute[]> {
+	const hit = routeTables.get(appUrl);
+	if (hit && now - hit.at < ROUTES_TTL_MS) return hit.routes;
+	let doc: unknown;
+	try {
+		const res = await upstream(env)(new Request(`${appUrl}/openapi.json`, { headers: { Accept: 'application/json' } }));
+		if (!res.ok) throw new Error(`/openapi.json returned ${res.status}`);
+		doc = await res.json();
+	} catch (err) {
+		if (hit) return hit.routes;
+		throw new AppUnavailableError(`the app's route table can't be read: ${(err as Error).message}`);
+	}
+	const routes = routesFromOpenApi(doc, apiPath).map((r) =>
+		r.tool && map?.[r.tool] ? { ...r, scopes: [...new Set([...r.scopes, ...map[r.tool]])] } : r,
+	);
+	routeTables.set(appUrl, { at: now, routes });
+	return routes;
+}
+
 export function gatewayFor(env: GatewayEnv) {
 	const issuer = env.OIDC_ISSUER!;
 	const toolScopes = parseToolScopes(env.TOOL_SCOPES);
+	const apiPath = env.API_PATH || '/api';
 	return createGateway<GatewayApp>({
 		toolScopes: () => (toolScopes.ok ? toolScopes.map : null),
 		issuer,
 		jwksUrl: env.OIDC_JWKS_URL || (() => discoverJwksUrl(issuer)),
 		audience: (app) => env.OIDC_AUDIENCE || app.appUrl,
 		scope: env.OIDC_REQUIRED_SCOPE || undefined,
+		apiPath,
 		async resolveApp(url) {
+			const appUrl = trimSlash(env.PUBLIC_URL || url.origin);
+			const onApi = url.pathname === apiPath || url.pathname.startsWith(`${apiPath}/`);
 			return {
-				appUrl: trimSlash(env.PUBLIC_URL || url.origin),
+				appUrl,
 				mcpPath: env.MCP_PATH || '/mcp',
 				secrets: [env.BUILDUO_GATEWAY_SECRET!],
 				tenant: env.TENANT || 'default',
 				forward: upstream(env),
+				// Only API requests need the route table
+				...(onApi
+					? { api: { path: apiPath, origins: corsOrigins(env), routes: await routesOf(env, appUrl, apiPath, toolScopes.ok ? toolScopes.map : null) } }
+					: {}),
 			};
 		},
 		admit(_app, claims) {
@@ -166,6 +233,12 @@ export function gatewayFor(env: GatewayEnv) {
 						for (const { call, status } of await toolCallOutcomes(calls, response)) {
 							console.log(JSON.stringify({ event: 'tool_call', tool: call.tool, status, sub: claims.sub, ms, http: response.status }));
 						}
+					}
+				: undefined,
+		onApiCall:
+			env.LOG_TOOL_CALLS === 'true'
+				? async ({ sub, method, route, tool, response, ms }) => {
+						console.log(JSON.stringify({ event: 'api_call', tool, route: `${method} ${route}`, status: response.status < 400 ? 'ok' : 'error', sub, ms, http: response.status }));
 					}
 				: undefined,
 	});
