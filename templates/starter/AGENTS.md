@@ -348,8 +348,11 @@ Services with a route back a frontend that is already deployed. Compatible chang
 add optional input fields, add response fields. Breaking changes: removing or renaming a route or
 a response field, changing a field's type, making an input required, removing an enum value, or
 renaming a tool or route (that changes its `operationId`). Don't make a breaking change unless the
-person asked for one; if they did, say so and explain what will stop working. This is a rule for
-you to follow. Builduo doesn't check it on deploy yet.
+person asked for one; if they did, say so and explain what will stop working. Builduo checks it:
+`run_check` warns about each break (its `api` step) and `deploy` refuses it. To break the API on
+purpose, only when the person asked: `deploy` or `redeploy` with `allowBreakingApi: true`, or
+`request_change` with `allowBreakingApi: true`; `buildee deploy --allow-breaking-api`; or, for a
+connected repo, a line `builduo: allow-breaking-api` in the commit message.
 ## Growing beyond one file
 
 `src/tools.ts` can import helpers from other files, and tools can be split into `src/tools/*.ts`

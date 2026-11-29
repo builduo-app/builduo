@@ -100,7 +100,7 @@ export class HttpRouter {
   }
 
   /** The OpenAPI 3.1 document. `servers` and the OAuth scheme only when the app knows them. */
-  document(env: DocumentEnv = {}, title = "API"): Record<string, any> {
+  document(env: DocumentEnv = {}, title = "API", opts: { keepSecurity?: boolean } = {}): Record<string, any> {
     const doc = this.build(async () => {
       throw new Error("documents don't run handlers");
     }).getOpenAPI31Document({ openapi: "3.1.0", info: { title, version: "1.0.0" } }) as Record<string, any>;
@@ -129,7 +129,7 @@ export class HttpRouter {
         bearer: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "A Builduo API token, for calls from your own server" },
       },
     };
-    if (!issuer) {
+    if (!issuer && !opts.keepSecurity) {
       for (const methods of Object.values<any>(doc.paths ?? {})) {
         for (const op of Object.values<any>(methods)) {
           if (Array.isArray(op.security) && op.security.length) op.security = op.security.filter((r: object) => !("oauth2" in r));
@@ -231,6 +231,19 @@ export class HttpRouter {
       }
     });
   }
+}
+
+/**
+ * The app's OpenAPI document from its config alone, without building or running the app: what
+ * `/openapi.json` serves, minus what comes from the deploy's env (`servers`, the OAuth URLs).
+ * Builduo's check prints it from the project's src/app.config.ts to compare the API with the live
+ * one before a deploy (D39 slice 4). Throws the framework's message on an invalid route.
+ */
+export function openApiDocument(config: { name?: string; modules: { services: ServiceDefinition[] }[] }): Record<string, any> {
+  const services = config.modules.flatMap((m) => m.services).filter((s) => s.exposure.http != null);
+  // Each operation keeps its security requirements (they come from the code); only the schemes
+  // that need the deploy's env are left out
+  return new HttpRouter(services).document({}, config.name ?? "API", { keepSecurity: true });
 }
 
 /** The scopes a route needs: its tool's, else its own. */

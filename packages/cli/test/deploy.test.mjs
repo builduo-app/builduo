@@ -77,6 +77,18 @@ test("first deploy: picks the permanent slug, creates the project, uploads, prin
   await ctx.fake.close();
 });
 
+test("--allow-breaking-api is sent with the upload, and not otherwise", async () => {
+  const ctx = await setup({ source: null });
+  let res = await run(["deploy", "--yes", "--poll-ms", "10"], { cwd: ctx.cwd, env: ctx.env });
+  assert.equal(res.code, 0, res.stderr);
+  assert.equal(ctx.fake.data.upload.allowBreakingApi, undefined);
+  res = await run(["deploy", "--allow-breaking-api", "--poll-ms", "10"], { cwd: ctx.cwd, env: ctx.env });
+  assert.equal(res.code, 0, res.stderr);
+  assert.equal(ctx.fake.data.upload.allowBreakingApi, "true");
+  const help = await run(["--help"], { cwd: ctx.cwd, env: ctx.env });
+  assert.match(help.stdout, /--allow-breaking-api/);
+  await ctx.fake.close();
+});
 test("without a terminal the first deploy needs --slug or --yes", async () => {
   const ctx = await setup({ source: null });
   const res = await run(["deploy"], { cwd: ctx.cwd, env: ctx.env });

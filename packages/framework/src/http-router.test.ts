@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { AppBuilder } from "./app-builder.js";
-import { defineTools, route, tool } from "./index.js";
+import { defineTools, openApiDocument, route, tool } from "./index.js";
 import { BUILDUO_PRINCIPAL, signGatewayHeaders } from "./gateway-auth.js";
 
 /**
@@ -231,6 +231,14 @@ describe("/openapi.json", () => {
     expect(hook.security).toEqual([]);
     expect(hook["x-buildee-tool"]).toBeUndefined();
     expect(hook.responses).not.toHaveProperty("401");
+  });
+
+  it("is what openApiDocument prints from the config alone, apart from what the env adds", async () => {
+    const served = await doc();
+    const printed = openApiDocument({ name: "Invoices", modules: [invoices] });
+    expect(printed.paths).toEqual(served.paths);
+    expect(printed.servers).toBeUndefined();
+    expect(printed.components.securitySchemes.oauth2).toBeUndefined();
   });
 
   it("never documents the admin channel, and leaves out what the app doesn't know", async () => {

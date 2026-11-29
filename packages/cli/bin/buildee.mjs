@@ -26,6 +26,8 @@ Usage: buildee <command> [options]
   pull                Download the project's latest code (never merges: conflicts saved as .remote)
   deploy              Deploy this folder to Builduo; the first deploy picks the app's permanent URL
                       --slug my-tool-k3f9  --name "My tool"  --message "..."  --yes  --byo --mcp-path /mcp
+                      --allow-breaking-api: ship a change that removes or changes routes or fields the live API has
+                      (without it Builduo refuses such a deploy and lists what it would break)
   secrets set NAME    Set a secret (asked for, or read from stdin; never printed)
   secrets list        Secret names and whether each is set
   settings            Show the project's kind and MCP path; for bring-your-own servers change them
@@ -47,7 +49,7 @@ function parse(argv) {
     else if (a === "-v") flags.version = true;
     else if (a.startsWith("--")) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
-      const booleans = ["help", "version", "force", "follow", "json", "no-browser", "device", "browser", "yes", "byo"];
+      const booleans = ["help", "version", "force", "follow", "json", "no-browser", "device", "browser", "yes", "byo", "allow-breaking-api"];
       if (inline !== undefined) flags[k] = inline;
       else if (booleans.includes(k)) flags[k] = true;
       else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];

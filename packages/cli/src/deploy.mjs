@@ -145,6 +145,7 @@ export async function deploy(dir, flags = {}, log = console.log) {
   form.append("tree", new Blob([createTarGz(files)], { type: "application/gzip" }), "tree.tar.gz");
   if (link.revisionId) form.append("baseRevisionId", link.revisionId);
   if (flags.message) form.append("message", String(flags.message));
+  if (flags["allow-breaking-api"]) form.append("allowBreakingApi", "true");
 
   log(`Uploading ${files.length} files to ${url}…`);
   let state = await api.upload(`/projects/${link.projectId}/deploy`, form);

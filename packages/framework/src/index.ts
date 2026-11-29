@@ -22,7 +22,7 @@ export { ModuleRegistry } from "./registry.js";
 export type { ValidationResult } from "./registry.js";
 
 // HTTP routes under /api and their OpenAPI document (D39)
-export { HttpRouter, API_PREFIX, apiError, operationIdFor } from "./http-router.js";
+export { HttpRouter, API_PREFIX, apiError, operationIdFor, openApiDocument } from "./http-router.js";
 export type { DocumentEnv } from "./http-router.js";
 
 // MCP Server
