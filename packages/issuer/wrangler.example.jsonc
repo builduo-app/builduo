@@ -1,0 +1,24 @@
+// @buildee/issuer as its own worker. `npx buildee self-host` writes this for you; to do it by hand,
+// copy to wrangler.jsonc and fill in the placeholders (nothing here is a real account or key).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "my-tools-issuer",
+  "main": "node_modules/@buildee/issuer/dist/worker.js",
+  "compatibility_date": "2025-08-03",
+  // Create with: wrangler d1 create my-tools-issuer
+  // Apply migrations with: wrangler d1 migrations apply ISSUER_DB --remote
+  "d1_databases": [
+    { "binding": "ISSUER_DB", "database_name": "my-tools-issuer", "database_id": "<from wrangler d1 create>", "migrations_dir": "node_modules/@buildee/issuer/migrations" }
+  ],
+  // Cloudflare Email Sending, for sign-in links (the sender's domain must be onboarded)
+  "send_email": [{ "name": "MAIL" }],
+  "vars": {
+    "ISSUER_URL": "https://auth.example.com",
+    "RESOURCES": "https://tools.example.com",
+    "ALLOWED_EMAIL_DOMAINS": "example.com",
+    "MAIL_FROM": "sign-in@example.com",
+    "APP_NAME": "My tools"
+    // Optional: "ALLOWED_EMAILS", "OPEN_SIGN_UP", "SCOPES", "CORS_ORIGINS", "ACCESS_TOKEN_TTL", "REFRESH_TOKEN_TTL"
+  }
+  // Set the signing key with: npx buildee issuer keygen | wrangler secret put ISSUER_SIGNING_KEY
+}
