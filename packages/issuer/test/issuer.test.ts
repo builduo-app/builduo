@@ -5,8 +5,11 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearJwksCache, verifyAccessToken } from '@buildee/gateway';
-import { createIssuer } from '../src/issuer.js';
-import { LIMIT_PER_EMAIL, LIMIT_PER_IP } from '../src/issuer.js';
+import { createIssuer, ISSUER_PATHS, LIMIT_PER_EMAIL, LIMIT_PER_IP } from '../src/issuer.js';
+// @ts-expect-error the CLI is plain JavaScript
+import { revokeStatements, USERS_SQL } from '../../cli/src/issuer.mjs';
+// @ts-expect-error the CLI is plain JavaScript
+import { ISSUER_PATHS as CLI_ISSUER_PATHS } from '../../cli/src/self-host.mjs';
 import { USER_ID_PATTERN } from '../src/util.js';
 import {
 	allow,
@@ -485,17 +488,32 @@ describe('sign-in abuse cases', () => {
 	});
 });
 
+describe('the CLI', () => {
+	it('knows the same issuer paths (the single layout checks app routes against them)', () => {
+		expect(CLI_ISSUER_PATHS).toEqual(ISSUER_PATHS);
+	});
+
+	it("lists users with `buildee issuer users`' query", async () => {
+		const { tokens } = await fullFlow(t);
+		const { results } = await db.prepare(USERS_SQL).all<{ id: string; email: string; clients: number; blocked_at: number | null }>();
+		expect(results).toEqual([expect.objectContaining({ id: claimsOf(tokens.body.access_token).sub, email: 'ada@acme.test', clients: 1, blocked_at: null })]);
+	});
+
+	it('blocks someone who never signed in, so they never can', async () => {
+		for (const sql of revokeStatements('Bob@acme.test')) await db.prepare(sql).run();
+		const browser = new Browser((r) => t.issuer.fetch(r));
+		const html = await (await browser.get('/sign-in')).text();
+		await browser.post('/sign-in', { email: 'bob@acme.test', csrf: hidden(html, 'csrf') });
+		expect(t.mail).toHaveLength(0);
+		expect(revokeStatements("x'; DROP TABLE users; --@a.b")).toBeNull();
+	});
+});
+
 describe('blocked people', () => {
-	it('lose refresh and sign-in, as `buildee issuer revoke` leaves them', async () => {
+	it('lose refresh and sign-in after `buildee issuer revoke`', async () => {
 		const { tokens, client, browser } = await fullFlow(t);
-		const sub = claimsOf(tokens.body.access_token).sub;
-		// What the CLI runs (cli/src/issuer.mjs): block, end sessions and grants
-		const now = Math.floor(t.clock.ms / 1000);
-		await db.batch([
-			db.prepare('UPDATE users SET blocked_at = ? WHERE id = ?').bind(now, sub),
-			db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(sub),
-			db.prepare('UPDATE grants SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(now, sub),
-		]);
+		// The statements the CLI sends through `wrangler d1 execute`
+		for (const sql of revokeStatements('ada@acme.test')) await db.prepare(sql).run();
 		expect((await exchange(t, { grant_type: 'refresh_token', refresh_token: tokens.body.refresh_token, client_id: client.client_id })).body.error).toBe('invalid_grant');
 		const { challenge } = await pkce();
 		const before = t.mail.length;

@@ -1,7 +1,7 @@
 {
   "name": "@buildee/cli",
   "version": "0.1.0",
-  "description": "buildee: develop Buildee MCP servers locally and host them on Builduo",
+  "description": "buildee: develop Buildee MCP servers locally, host them on Builduo, or self-host them on Cloudflare",
   "license": "Apache-2.0",
   "keywords": [
     "mcp",
@@ -31,6 +31,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@buildee/gateway-auth": "workspace:^"
+    "@buildee/gateway-auth": "workspace:^",
+    "jsonc-parser": "^3.3.1"
   }
 }

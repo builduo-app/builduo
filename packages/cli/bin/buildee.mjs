@@ -11,6 +11,8 @@ import { listSecrets, setSecret } from "../src/secrets.mjs";
 import { logs } from "../src/logs.mjs";
 import { settings } from "../src/settings.mjs";
 import { deploy } from "../src/deploy.mjs";
+import { selfHost } from "../src/self-host.mjs";
+import { keygen, revoke, users } from "../src/issuer.mjs";
 
 const HELP = `buildee: build MCP tools with Buildee and host them on Builduo
 
@@ -34,6 +36,17 @@ Usage: buildee <command> [options]
                       --mcp-path /mcp  --entry src/index.ts  --build-command "npm run build"
   logs                Recent tool calls and errors  --since 1h  --tool NAME  --level error  --follow  --json
 
+Self-hosting on your own Cloudflare account (no Builduo):
+  self-host           Put the gateway and sign-in in front of this Workers app and deploy it
+                      --layout single|separate  --auth issuer|oidc  --app-url https://tools.example.com
+                      --allowed-domains acme.com  --allowed-emails ada@acme.com  --open-sign-up
+                      --mail-from sign-in@acme.com  --app-name "Acme tools"  --issuer-url https://…
+                      --yes  --force (change layout or issuer URL, overwrite an edited entry file)
+                      --check (verify the deployment)  --print-secrets
+  issuer users        Who has signed in to the self-hosted issuer
+  issuer revoke EMAIL Block someone: ends their sessions and refresh tokens
+  issuer keygen       Print a new ES256 signing key (for ISSUER_SIGNING_KEY)
+
 Global options: --url <Builduo URL> (or BUILDUO_URL), --project <id>, -h/--help, -v/--version`;
 
 function parse(argv) {
@@ -49,7 +62,7 @@ function parse(argv) {
     else if (a === "-v") flags.version = true;
     else if (a.startsWith("--")) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
-      const booleans = ["help", "version", "force", "follow", "json", "no-browser", "device", "browser", "yes", "byo", "allow-breaking-api"];
+      const booleans = ["help", "version", "force", "follow", "json", "no-browser", "device", "browser", "yes", "byo", "allow-breaking-api", "check", "open-sign-up", "print-secrets"];
       if (inline !== undefined) flags[k] = inline;
       else if (booleans.includes(k)) flags[k] = true;
       else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
@@ -106,6 +119,14 @@ async function main() {
     case "logs":
       await logs(cwd, flags);
       return 0;
+    case "self-host":
+      await selfHost(cwd, flags);
+      return 0;
+    case "issuer":
+      if (sub === "keygen") return await keygen(), 0;
+      if (sub === "users") return users(cwd), 0;
+      if (sub === "revoke") return revoke(cwd, arg), 0;
+      throw new CliError("Usage: buildee issuer users | revoke <email> | keygen");
     default:
       throw new CliError(`Unknown command "${command}".\n\n${HELP}`);
   }
