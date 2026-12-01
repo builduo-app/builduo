@@ -18,7 +18,7 @@
  */
 import { BUILDUO_PRINCIPAL, isInternalPath } from './contract.js';
 import { API_TOKEN_KID_PREFIX, apiJson, asApiError, corsHeaders, matchRoute, peekKid, withCors } from './api.js';
-import { JwksUnavailableError, scopesOf, TokenError, verifyAccessToken, type AccessClaims } from './jwks.js';
+import { JwksUnavailableError, scopesOf, TokenError, verifyAccessToken, type AccessClaims, type JwkSet } from './jwks.js';
 import { applyIdentity, stripClientHeaders } from './signing.js';
 import { toolCallsIn, type ToolCall } from './logging.js';
 import { declaredScopes, filterToolsList, hasToolScopes, heldScopes, missingScopes, rpcMessages, type ToolScopeMap } from './scopes.js';
@@ -61,7 +61,13 @@ export interface GatewayOptions<App extends GatewayApp = GatewayApp> {
 	resolveApp(url: URL, request: Request): Promise<App | null>;
 	/** The OpenID provider: issuer and its JWKS URL (or a function that looks it up). */
 	issuer: string;
-	jwksUrl: string | (() => Promise<string>);
+	jwksUrl?: string | (() => Promise<string>);
+	/**
+	 * The provider's keys themselves, instead of `jwksUrl`: for a provider in the same worker
+	 * (@buildee/issuer's single layout), so the gateway never fetches its own JWKS. A key set or a
+	 * function returning one. Exactly one of `jwksUrl` and `jwks` must be set.
+	 */
+	jwks?: JwkSet | (() => JwkSet | Promise<JwkSet>);
 	/** The audience a token must carry for `app`; defaults to the app URL. */
 	audience?: (app: App) => string;
 	/** A scope every token must carry (Builduo: `mcp:tools`); advertised in the metadata. */
@@ -241,7 +247,16 @@ export function identityFrom(claims: AccessClaims, app: GatewayApp, tenantClaim?
 }
 
 export function createGateway<App extends GatewayApp>(options: GatewayOptions<App>) {
+	if ((options.jwksUrl === undefined) === (options.jwks === undefined)) {
+		throw new Error('createGateway: set exactly one of jwksUrl and jwks');
+	}
 	const audienceFor = options.audience ?? ((app: App) => app.appUrl);
+	const providerJwks = options.jwks;
+	/** Where the provider's keys come from, for verifyAccessToken. */
+	async function providerKeys(url: string | (() => Promise<string>) | undefined = options.jwksUrl) {
+		if (url === undefined) return { jwks: typeof providerJwks === 'function' ? providerJwks : () => providerJwks! };
+		return { jwksUrl: typeof url === 'string' ? url : await url() };
+	}
 
 	/** The base scope, then every scope a tool declares: what a client may ask the provider for. */
 	function scopesSupported(app: App): string[] {
@@ -316,7 +331,7 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 		let claims: AccessClaims;
 		try {
 			claims = await verifyAccessToken(token, {
-				jwksUrl: typeof options.jwksUrl === 'string' ? options.jwksUrl : await options.jwksUrl(),
+				...(await providerKeys()),
 				issuer: options.issuer,
 				audience: audienceFor(app),
 				scope: options.scope,
@@ -544,7 +559,7 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 		let claims: AccessClaims;
 		try {
 			claims = await verifyAccessToken(token, {
-				jwksUrl: await jwksOf(options.admin.jwksUrl ?? options.jwksUrl),
+				...(await providerKeys(options.admin.jwksUrl ?? options.jwksUrl)),
 				issuer: options.issuer,
 				audience: audienceFor(app),
 				tokenUse: options.admin.tokenUse ?? 'admin',

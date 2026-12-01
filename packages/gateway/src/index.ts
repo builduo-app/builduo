@@ -18,12 +18,12 @@ export {
 	KEYS_STALE_GRACE_MS,
 	REFETCH_MIN_MS,
 } from './jwks.js';
-export type { AccessClaims, VerifyOptions } from './jwks.js';
+export type { AccessClaims, VerifyOptions, JwkSet } from './jwks.js';
 export { applyIdentity, stripClientHeaders } from './signing.js';
 export { requiredScopes, missingScopes, hasToolScopes, declaredScopes, heldScopes, filterToolsList, rpcMessages } from './scopes.js';
 export type { ToolScopeMap } from './scopes.js';
 export { toolCallsIn, rpcResponsesIn, toolCallOutcomes } from './logging.js';
 export type { ToolCall, RpcResponse, ToolCallOutcome } from './logging.js';
-export { default as gatewayWorker, gatewayFor, allowedBy, discoverJwksUrl, clearDiscoveryCache, clearRouteCache, configProblem, corsOrigins } from './worker.js';
-export type { GatewayEnv, ToolScopesSetting } from './worker.js';
+export { default as gatewayWorker, createGatewayWorker, gatewayFor, allowedBy, discoverJwksUrl, clearDiscoveryCache, clearRouteCache, configProblem, corsOrigins } from './worker.js';
+export type { GatewayEnv, ToolScopesSetting, GatewayWorkerOptions } from './worker.js';
 export { parseToolScopes } from './worker.js';

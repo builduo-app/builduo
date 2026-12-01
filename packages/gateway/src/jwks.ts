@@ -50,6 +50,7 @@ const lastAttemptAt = new Map<string, number>();
 export function clearJwksCache() {
 	keySets.clear();
 	lastAttemptAt.clear();
+	directSets.clear();
 }
 
 async function importKey(jwk: Jwk): Promise<{ key: CryptoKey; alg: string } | null> {
@@ -125,6 +126,41 @@ async function keyFor(url: string, kid: string, now: number) {
 	return key;
 }
 
+/** A JSON Web Key Set, as an OpenID provider publishes it. */
+export interface JwkSet {
+	keys: JsonWebKey[];
+}
+
+/** A key set handed over directly (the `jwks` option), imported once per distinct set. */
+const directSets = new Map<string, Map<string, { key: CryptoKey; alg: string }>>();
+
+async function keyFromSet(source: () => JwkSet | Promise<JwkSet>, kid: string) {
+	let set: JwkSet;
+	try {
+		set = await source();
+	} catch (err) {
+		throw new JwksUnavailableError(`the jwks option failed: ${(err as Error).message}`);
+	}
+	const id = JSON.stringify(set?.keys ?? []);
+	let byKid = directSets.get(id);
+	if (!byKid) {
+		byKid = new Map();
+		for (const jwk of (set?.keys ?? []) as Jwk[]) {
+			if (!jwk.kid || (jwk.use && jwk.use !== 'sig')) continue;
+			try {
+				const imported = await importKey(jwk);
+				if (imported) byKid.set(jwk.kid, imported);
+			} catch {
+				// skipped, as for a fetched set
+			}
+		}
+		if (byKid.size === 0) throw new JwksUnavailableError('the jwks option has no usable keys');
+		if (directSets.size > 16) directSets.clear();
+		directSets.set(id, byKid);
+	}
+	return byKid.get(kid) ?? null;
+}
+
 function b64urlToBytes(value: string): Uint8Array<ArrayBuffer> {
 	const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
 	const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
@@ -142,7 +178,10 @@ export function scopesOf(claims: AccessClaims): string[] {
 }
 
 export interface VerifyOptions {
-	jwksUrl: string;
+	/** Where the provider publishes its keys. One of `jwksUrl` and `jwks` is required. */
+	jwksUrl?: string;
+	/** The keys themselves, for a provider in the same worker: nothing is fetched. */
+	jwks?: () => JwkSet | Promise<JwkSet>;
 	issuer: string;
 	/** The token must be addressed to this audience (`aud`, string or array). */
 	audience: string;
@@ -179,7 +218,8 @@ export async function verifyAccessToken(token: string, opts: VerifyOptions): Pro
 	}
 	if ((header.alg !== 'RS256' && header.alg !== 'ES256') || !header.kid) throw new TokenError('unsupported token');
 
-	const key = await keyFor(opts.jwksUrl, header.kid, nowMs);
+	if (!opts.jwks && !opts.jwksUrl) throw new JwksUnavailableError('no jwksUrl or jwks to verify against');
+	const key = opts.jwks ? await keyFromSet(opts.jwks, header.kid) : await keyFor(opts.jwksUrl!, header.kid, nowMs);
 	if (!key) throw new TokenError('unknown signing key');
 	if (key.alg !== header.alg) throw new TokenError('algorithm does not match the key');
 	const algorithm = header.alg === 'RS256' ? { name: 'RSASSA-PKCS1-v1_5' } : { name: 'ECDSA', hash: 'SHA-256' };

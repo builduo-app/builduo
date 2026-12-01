@@ -32,7 +32,7 @@
  */
 import { AppUnavailableError, createGateway, json, type GatewayApp, type GatewayApiRoute } from './core.js';
 import { DEV_ORIGIN, routesFromOpenApi } from './api.js';
-import { JwksUnavailableError, type AccessClaims } from './jwks.js';
+import { JwksUnavailableError, type AccessClaims, type JwkSet } from './jwks.js';
 import { toolCallOutcomes } from './logging.js';
 import type { ToolScopeMap } from './scopes.js';
 
@@ -198,14 +198,24 @@ async function routesOf(env: GatewayEnv, appUrl: string, apiPath: string, map: T
 	return routes;
 }
 
-export function gatewayFor(env: GatewayEnv) {
+/** Code-level settings for a gateway worker, beyond its env vars. */
+export interface GatewayWorkerOptions {
+	/**
+	 * The provider's keys from the env, instead of discovery or OIDC_JWKS_URL: for a provider in
+	 * the same worker (`publicJwks` from @buildee/issuer/worker), so nothing is fetched.
+	 */
+	jwks?(env: GatewayEnv): JwkSet | Promise<JwkSet>;
+}
+
+export function gatewayFor(env: GatewayEnv, workerOptions: GatewayWorkerOptions = {}) {
 	const issuer = env.OIDC_ISSUER!;
+	const keys = workerOptions.jwks;
 	const toolScopes = parseToolScopes(env.TOOL_SCOPES);
 	const apiPath = env.API_PATH || '/api';
 	return createGateway<GatewayApp>({
 		toolScopes: () => (toolScopes.ok ? toolScopes.map : null),
 		issuer,
-		jwksUrl: env.OIDC_JWKS_URL || (() => discoverJwksUrl(issuer)),
+		...(keys ? { jwks: () => keys(env) } : { jwksUrl: env.OIDC_JWKS_URL || (() => discoverJwksUrl(issuer)) }),
 		audience: (app) => env.OIDC_AUDIENCE || app.appUrl,
 		scope: env.OIDC_REQUIRED_SCOPE || undefined,
 		apiPath,
@@ -244,18 +254,23 @@ export function gatewayFor(env: GatewayEnv) {
 	});
 }
 
-export default {
-	async fetch(request: Request, env: GatewayEnv, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
-		const problem = configProblem(env);
-		if (problem) {
-			console.error(`[gateway] not configured: ${problem}`);
-			return json(500, { error: 'gateway_not_configured', error_description: problem });
-		}
-		try {
-			return await gatewayFor(env).fetch(request, ctx);
-		} catch (err) {
-			console.error('[gateway] unhandled error', err);
-			return json(502, { error: 'bad_gateway' });
-		}
-	},
-};
+/** The env-configured gateway worker, with code-level options (see GatewayWorkerOptions). */
+export function createGatewayWorker(workerOptions: GatewayWorkerOptions = {}) {
+	return {
+		async fetch(request: Request, env: GatewayEnv, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
+			const problem = configProblem(env);
+			if (problem) {
+				console.error(`[gateway] not configured: ${problem}`);
+				return json(500, { error: 'gateway_not_configured', error_description: problem });
+			}
+			try {
+				return await gatewayFor(env, workerOptions).fetch(request, ctx);
+			} catch (err) {
+				console.error('[gateway] unhandled error', err);
+				return json(502, { error: 'bad_gateway' });
+			}
+		},
+	};
+}
+
+export default createGatewayWorker();
