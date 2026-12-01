@@ -1,0 +1,115 @@
+# @buildee/issuer
+
+Sign-in for a self-hosted Buildee app, with no identity-provider account: a small OAuth 2.1
+authorization server and OpenID provider on Cloudflare Workers and D1. People sign in with a
+single-use email link. It issues ES256 JWT access tokens that
+[`@buildee/gateway`](../gateway) verifies like any other provider's: point the gateway's
+`OIDC_ISSUER` at it and nothing else changes.
+
+```
+MCP client ──OAuth──▶ @buildee/issuer ──email link──▶ the person's inbox
+     │                      │
+     │                 JWKS (public keys)
+     │                      ▼
+     └──Bearer JWT──▶ @buildee/gateway ──signed X-Builduo-User-* headers──▶ Buildee app
+```
+
+It is deliberately narrow: one sign-in method, an allowlist, and the endpoints MCP clients and
+Buildee frontends need. Teams that need SSO, passwords, MFA policies or user-management screens
+should use a full identity server (Keycloak, Zitadel, Okta, …) with the gateway instead.
+
+## Set it up
+
+```bash
+npx buildee self-host     # in your Buildee Workers project: writes the config, creates D1, deploys
+```
+
+See `oss/docs/self-hosting.md` for the two layouts (one worker, or separate workers). By hand:
+copy `wrangler.example.jsonc`, create the database (`wrangler d1 create`), apply
+`migrations/` (`wrangler d1 migrations apply ISSUER_DB --remote`), set the key
+(`npx buildee issuer keygen | wrangler secret put ISSUER_SIGNING_KEY`) and deploy.
+
+## Endpoints
+
+| Path | |
+|---|---|
+| `GET /.well-known/openid-configuration`, `/.well-known/oauth-authorization-server` | discovery (same content) |
+| `GET /.well-known/jwks.json` | current and previous public keys |
+| `POST /oauth/register` | dynamic client registration, public clients only |
+| `GET /oauth/authorize`, `POST /oauth/authorize` | authorization code + PKCE S256; sign-in, then consent |
+| `POST /oauth/token` | `authorization_code` and `refresh_token` |
+| `POST /oauth/revoke` | revokes a refresh token and its grant |
+| `GET`/`POST /sign-in`, `GET /sign-in/verify`, `GET /sign-out` | the email link and the browser session |
+
+No implicit or password grant, client credentials, device flow, introspection or `userinfo`.
+
+## Settings
+
+| Variable | |
+|---|---|
+| `ISSUER_URL` | required: the public URL, exactly as tokens carry it in `iss` (no trailing slash). Changing it signs everyone out |
+| `ISSUER_SIGNING_KEY` | required secret: private ES256 JWK (`npx buildee issuer keygen`) |
+| `ISSUER_SIGNING_KEY_PREVIOUS` | optional secret: the previous key, published for verification only |
+| `RESOURCES` | required: comma-separated app URLs tokens may be issued for (each token's `aud`) |
+| `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` | who may sign in; one is required unless `OPEN_SIGN_UP=true` |
+| `OPEN_SIGN_UP` | `true` lets any email address sign in |
+| `SCOPES` | extra scopes beyond `openid email offline_access mcp:tools` |
+| `CORS_ORIGINS` | browser origins allowed to call `/oauth/token` and `/oauth/revoke` |
+| `APP_NAME` | shown on the sign-in and consent pages; defaults to the first resource's host |
+| `MAIL_FROM` | the sender of sign-in links |
+| `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL` | seconds; defaults 3600 and 2592000 |
+| `DEV_LOG_LINKS` | `true` logs links instead of sending them; only with a localhost `ISSUER_URL` |
+| `ISSUER_DB` | D1 binding: the issuer's own database |
+| `MAIL` | Cloudflare Email Sending binding (`send_email`) |
+
+The issuer refuses to start (500 with the reason) without a key, resources or an allowlist, with
+`DEV_LOG_LINKS` on a public URL, or with no way to send mail.
+
+**Another mail provider:** build the worker with `createIssuerWorker({ sendMail })` from
+`@buildee/issuer/worker`; `sendMail` receives the recipient, subject, text, HTML and the link.
+
+**Key rotation:** set the current key as `ISSUER_SIGNING_KEY_PREVIOUS`, a new one as
+`ISSUER_SIGNING_KEY`, and remove the previous one after an hour (the longest access-token life).
+
+**Same worker as the gateway:** route `isIssuerPath(pathname)` to the issuer and give the gateway
+`createGatewayWorker({ jwks: (env) => publicJwks(env) })`, so it never fetches its own JWKS.
+`buildee self-host --layout single` generates exactly this.
+
+## Tokens and people
+
+- Access tokens: ES256 JWTs with `iss`, `aud` (one resource), `sub`, `email`,
+  `email_verified: true`, `scope`, `client_id`, `iat`, `exp`, `jti`; one hour.
+- Refresh tokens: opaque, rotated on every use, 30 days sliding. Presenting a spent one revokes
+  the whole grant.
+- A person's id is `usr_` + 26 base32 characters, the same at every app this issuer serves.
+- `npx buildee issuer revoke <email>` blocks someone and deletes their sessions and refresh
+  tokens. Access tokens already issued keep working until they expire; the gateway's
+  `ALLOWED_EMAILS` is the instant cut-off.
+
+## The rules it relies on, and their tests
+
+Each rule from OAuth 2.1, RFC 8707, RFC 7591, RFC 9728 and the MCP authorization spec that the
+issuer depends on, with the test that covers it (`test/issuer.test.ts` unless noted).
+
+| Rule | Source | Test |
+|---|---|---|
+| PKCE required, `S256` only | OAuth 2.1 §4.1.1, MCP auth | authorize request rules › redirects `{"code_challenge_method":"plain"}` / missing challenge |
+| `code_verifier` must match the challenge | OAuth 2.1 §4.1.3 | token endpoint › refuses a wrong verifier … |
+| Redirect URIs match exactly (loopback: any port) | OAuth 2.1 §2.3.1, RFC 8252 §7.3 | authorize request rules › error page for an unregistered redirect URI; accepts a loopback redirect on any port |
+| No redirect to an unverified redirect URI on error | OAuth 2.1 §4.1.2.1 | authorize request rules › shows an error page (no redirect) |
+| Codes are single-use and short-lived; a replay revokes what it produced | OAuth 2.1 §4.1.2, §4.1.3 | token endpoint › refuses … an expired code; revokes what a code produced when the code is replayed |
+| Code bound to client, redirect URI and resource | OAuth 2.1 §4.1.3, RFC 8707 | token endpoint › refuses … another client, a wrong redirect URI or resource |
+| Refresh tokens for public clients rotate; reuse revokes the grant | OAuth 2.1 §4.3.1 | token endpoint › rotates refresh tokens, and revokes the grant when a spent one is reused |
+| A refresh can't widen scopes | OAuth 2.1 §4.3.1 | token endpoint › lets a refresh narrow scopes but never widen them |
+| `resource` names the audience; tokens work only there | RFC 8707 §2, MCP auth | authorize request rules › redirects `resource` … `invalid_target`; `self-host.test.ts` › refuses a token the same issuer minted for another app |
+| `iss` in authorization responses | RFC 9207 | authorization code flow › remembers consent … (`iss` checked) |
+| Registration: public clients, allowed redirect schemes only | RFC 7591 §2, §3.2.2 | dynamic client registration › refuses … |
+| Client ID Metadata Documents: `client_id` equals the URL, no private hosts, size limit | MCP auth (CIMD) | Client ID Metadata Documents › refuses …; never fetches from loopback or IP-literal hosts |
+| Revocation answers 200 for any token | RFC 7009 §2.2 | token endpoint › revocation ends the grant |
+| Discovery advertises what MCP clients need | RFC 8414, MCP auth | discovery and keys › publishes OpenID and RFC 8414 metadata |
+| The resource's metadata names this issuer | RFC 9728 | `self-host.test.ts`, `single-layout.test.ts` (`authorization_servers`) |
+| Consent shows the client and isn't forgeable cross-site | OAuth 2.1 §7.4 (CSRF) | authorization code flow › marks a self-registered client as unverified; refuses a consent post without the session CSRF value |
+| A sign-in link works once, for 15 minutes, in the browser that asked | this package | sign-in abuse cases › uses a link once …; doesn't sign in another browser … |
+| Disallowed addresses get the same answer and no mail; rate limits | this package | sign-in abuse cases › gives a disallowed address the same answer …; allows 5 links per address … |
+
+License: Apache-2.0

@@ -1,7 +1,7 @@
 /**
  * The standalone gateway worker: one MCP server behind any OpenID Connect provider.
  *
- *   MCP client ──OAuth──▶ your OIDC provider (Auth0, Okta, Keycloak, Entra ID, Google, …)
+ *   MCP client ──OAuth──▶ your OIDC provider (Auth0, Okta, Keycloak, Entra ID, @buildee/issuer, …)
  *        │
  *        └──Bearer──▶ this worker ──signed X-Builduo-User-* headers──▶ your Buildee app
  *

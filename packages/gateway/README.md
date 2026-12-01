@@ -1,8 +1,12 @@
 # @buildee/gateway
 
-OAuth in front of an MCP server, against any OpenID Connect provider (Auth0, Okta, Keycloak,
-Microsoft Entra ID, Google, Zitadel, …). It is the same gateway logic Builduo runs for the apps
-it hosts, packaged to self-host.
+OAuth in front of an MCP server, against any OpenID Connect provider that issues JWT access
+tokens (Auth0, Okta, Keycloak, Microsoft Entra ID, Zitadel with JWT tokens, …), or
+[`@buildee/issuer`](../issuer) when you have none. It is the same gateway logic Builduo runs for
+the apps it hosts, packaged to self-host. `npx buildee self-host` sets both up for you.
+
+Google sign-in doesn't work directly: Google's access tokens are opaque, not JWTs, so the
+gateway can't verify them. Use a provider that federates Google sign-in and issues its own JWTs.
 
 ```
 MCP client ──OAuth──▶ your OIDC provider
@@ -65,5 +69,11 @@ access tokens carry your app's URL (`PUBLIC_URL`, or `OIDC_AUDIENCE`) as their a
 `createGateway()` is the same logic with hooks: `resolveApp` (several apps, routing),
 `admit` (rate limits, custom access rules), `blockToolCalls` (refuse tool calls for a while, such as
 a usage limit reached, while `tools/list` keeps working) and `onToolCalls` (storing call records).
+
+The provider's keys come from `jwksUrl` (a URL, or a function that looks it up) or, for a provider
+in the same worker, from `jwks`: a key set or a function returning one, so the gateway never
+fetches its own JWKS. Set exactly one. The env-configured worker takes the same through
+`createGatewayWorker({ jwks: (env) => … })`; the single layout of `buildee self-host` passes
+`publicJwks` from `@buildee/issuer/worker`.
 
 License: Apache-2.0
