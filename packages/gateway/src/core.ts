@@ -555,6 +555,8 @@ export function createGateway<App extends GatewayApp>(options: GatewayOptions<Ap
 			if (err instanceof TokenError) return apiJson(401, 'UNAUTHORIZED', 'Builduo only');
 			throw err;
 		}
+		// Minted for this project: a token for another app at the same address can't be used here
+		if (options.tenantClaim && claims[options.tenantClaim] !== app.tenant) return apiJson(401, 'UNAUTHORIZED', 'Builduo only');
 		const body = request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer();
 		const headers = new Headers(request.headers);
 		await applyIdentity(

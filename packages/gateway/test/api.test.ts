@@ -78,7 +78,7 @@ const userToken = (claims: Record<string, unknown> = {}) =>
 const apiToken = (claims: Record<string, unknown> = {}) =>
 	apiKeys.token({ aud: APP_URL, token_use: 'api', tenant: TENANT, sub: OWNER, jti: 'tok-1', exp: undefined, ...claims });
 const adminToken = (claims: Record<string, unknown> = {}) =>
-	idp.token({ aud: APP_URL, token_use: 'admin', sub: 'builduo-user-9', ...claims });
+	idp.token({ aud: APP_URL, token_use: 'admin', tenant: TENANT, sub: 'builduo-user-9', ...claims });
 
 async function call(path: string, init: RequestInit & { token?: string; origin?: string } = {}) {
 	const headers = new Headers(init.headers);
@@ -326,7 +326,7 @@ describe("Builduo's admin channel", () => {
 	});
 
 	it('refuses OAuth tokens, API tokens, other audiences and no token', async () => {
-		for (const token of [await userToken(), await apiToken(), await adminToken({ aud: 'https://other.example.test' }), undefined]) {
+		for (const token of [await userToken(), await apiToken(), await adminToken({ aud: 'https://other.example.test' }), await adminToken({ tenant: 'project-2' }), await adminToken({ tenant: undefined }), undefined]) {
 			expect((await call('/api/external/tools', { token })).status).toBe(401);
 		}
 		expect(forwarded).toHaveLength(0);

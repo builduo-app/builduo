@@ -9,7 +9,7 @@
  */
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { Context, MiddlewareHandler } from "hono";
-import { authenticate } from "./auth.js";
+import { authenticate, userFromContext } from "./auth.js";
 import type { ServiceContext, ServiceDefinition } from "./types.js";
 import { ServiceError } from "./types.js";
 
@@ -159,12 +159,24 @@ export class HttpRouter {
     const hasParams = pathNames.length > 0;
     const hasRest = Object.keys(rest).length > 0;
 
+    const required = scopesOf(service);
     const middleware: MiddlewareHandler[] = http.public
       ? []
       : [
           async (c, next) => {
             const why = await authenticate(c);
             if (why) return c.json(apiError("UNAUTHORIZED", why), 401);
+            // The gateway checks the route's scopes first; this is the second line, and the only one
+            // while the gateway's route table doesn't know the route yet (just after a deploy) or a
+            // self-hosted gateway's document carries no scopes
+            const held = userFromContext(c)?.scopes ?? [];
+            const missing = required.filter((s) => !held.includes(s));
+            if (missing.length) {
+              return c.json(
+                apiError("INSUFFICIENT_SCOPE", `${http.method} ${API_PREFIX}${http.path} needs ${missing.join(", ")}, which you haven't been granted for this app`),
+                403,
+              );
+            }
             await next();
           },
         ];

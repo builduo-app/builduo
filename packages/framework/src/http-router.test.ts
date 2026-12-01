@@ -155,6 +155,17 @@ describe("routes under /api", () => {
     expect(replayed.status).toBe(401);
   });
 
+  it("refuses a caller without the route's scopes, even when the gateway let it through", async () => {
+    const reader = { ...person, scopes: ["mcp:tools"] };
+    const refused = await call("POST", "/api/invoices", { body: { client: "Acme", amount: 10 }, sign: reader });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ error: "INSUFFICIENT_SCOPE" });
+    expect(refused.body.message).toContain("invoices:write");
+
+    expect((await call("GET", "/api/invoices", { sign: reader })).status).toBe(200);
+    expect((await call("POST", "/api/invoices", { body: { client: "Acme", amount: 10 } })).status).toBe(200);
+  });
+
   it("serves public routes without a signature, and without a caller", async () => {
     const res = await call("POST", "/api/telegram/webhook", { body: { update_id: 7 }, sign: false });
     expect(res).toMatchObject({ status: 200, body: { got: 7, signedIn: false } });
