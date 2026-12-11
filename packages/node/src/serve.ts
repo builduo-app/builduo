@@ -1,8 +1,8 @@
 /**
- * An HTTP server for a Buildee app on Node, configured from env vars (the `buildee-node` command).
+ * An HTTP server for a Builduo app on Node, configured from env vars (the `builduo-node` command).
  *
  *   DATABASE_URL            postgres://… or pglite:./folder (no database when unset)
- *   STORAGE_DIR             where ctx.storage keeps files (default ./.buildee/storage), or
+ *   STORAGE_DIR             where ctx.storage keeps files (default ./.builduo/storage), or
  *   S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION   any S3 bucket
  *   AI_PROVIDER             openai (any OpenAI-compatible API) or anthropic
  *   AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_EMBEDDING_MODEL
@@ -47,7 +47,7 @@ export function optionsFromEnv(env: Record<string, string | undefined> = process
 	return {
 		env: { ...env },
 		database: env.DATABASE_URL || undefined,
-		storage: s3 ?? { dir: env.STORAGE_DIR || './.buildee/storage' },
+		storage: s3 ?? { dir: env.STORAGE_DIR || './.builduo/storage' },
 		ai,
 		vectors,
 	};

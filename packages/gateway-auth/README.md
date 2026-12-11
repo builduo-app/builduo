@@ -1,11 +1,11 @@
-# @buildee/gateway-auth
+# @builduo/gateway-auth
 
 For bring-your-own MCP servers hosted on Builduo (official TypeScript SDK, Hono, plain Workers).
 Builduo's gateway signs people in and adds signed `X-Builduo-User-*` headers; this checks the
 signature so you can trust who is calling.
 
 ```ts
-import { withBuilduoIdentity } from "@buildee/gateway-auth";
+import { withBuilduoIdentity } from "@builduo/gateway-auth";
 
 export default {
   fetch: withBuilduoIdentity(async (request, env, user) => {

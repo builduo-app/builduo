@@ -1,7 +1,7 @@
 /**
  * What the app serves. Tools live in src/tools.ts; add modules here as the app grows.
  */
-import type { ModuleConfig } from "@buildee/framework";
+import type { ModuleConfig } from "@builduo/framework";
 import tools from "./tools.js";
 
 export interface AppConfig {

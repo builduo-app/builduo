@@ -1,9 +1,9 @@
 {
-  "name": "@buildee/node",
+  "name": "@builduo/node",
   "version": "0.1.0",
-  "description": "Run a Buildee app on Node: Postgres or a local PGlite database, disk or S3 storage, any model provider",
+  "description": "Run a Builduo app on Node: Postgres or a local PGlite database, disk or S3 storage, any model provider",
   "license": "Apache-2.0",
-  "keywords": ["mcp", "buildee", "node", "self-host", "postgres", "pglite", "s3"],
+  "keywords": ["mcp", "node", "self-host", "postgres", "pglite", "s3"],
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -11,7 +11,7 @@
     ".": "./src/index.ts"
   },
   "bin": {
-    "buildee-node": "./bin/buildee-node.mjs"
+    "builduo-node": "./bin/builduo-node.mjs"
   },
   "publishConfig": {
     "access": "public",
@@ -42,7 +42,7 @@
     "tsx": "^4.23.15"
   },
   "peerDependencies": {
-    "@buildee/framework": ">=0.1.0",
+    "@builduo/framework": ">=0.1.0",
     "@anthropic-ai/sdk": ">=0.60.0"
   },
   "peerDependenciesMeta": {
@@ -50,8 +50,8 @@
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^0.60.0",
-    "@buildee/framework": "workspace:*",
-    "@buildee/gateway": "workspace:*",
+    "@builduo/framework": "workspace:*",
+    "@builduo/gateway": "workspace:*",
     "@cloudflare/workers-types": "^4.20260424.1",
     "@types/node": "^25.6.2",
     "drizzle-kit": "^0.31.1",

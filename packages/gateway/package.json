@@ -1,9 +1,9 @@
 {
-  "name": "@buildee/gateway",
+  "name": "@builduo/gateway",
   "version": "0.1.0",
-  "description": "OAuth gateway for MCP servers: verifies tokens from any OpenID Connect provider and signs who is calling for a Buildee app",
+  "description": "OAuth gateway for MCP servers: verifies tokens from any OpenID Connect provider and signs who is calling for a Builduo app",
   "license": "Apache-2.0",
-  "keywords": ["mcp", "oauth", "oidc", "gateway", "buildee", "cloudflare-workers"],
+  "keywords": ["mcp", "oauth", "oidc", "gateway", "cloudflare-workers"],
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -34,7 +34,7 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "@buildee/framework": "workspace:*",
+    "@builduo/framework": "workspace:*",
     "@cloudflare/workers-types": "^4.20260424.1",
     "typescript": "^5.8.0",
     "vitest": "^4.1.5",

@@ -14,7 +14,7 @@
  * database when its tools store data.
  */
 
-import type { ModuleConfig } from "@buildee/framework";
+import type { ModuleConfig } from "@builduo/framework";
 import tools from "./tools.js";
 
 // ── Module Imports ──────────────────────────────────────────────────
@@ -49,7 +49,7 @@ const features = {
 const modules: ModuleConfig[] = [tools];
 
 const config: AppConfig = {
-  name: "my-buildee-app",
+  name: "my-builduo-app",
 
   modules,
 

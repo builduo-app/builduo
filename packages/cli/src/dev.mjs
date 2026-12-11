@@ -1,5 +1,5 @@
 /**
- * buildee dev: the app under `wrangler dev`, behind a local stand-in for the Builduo gateway that
+ * builduo dev: the app under `wrangler dev`, behind a local stand-in for the Builduo gateway that
  * signs every MCP request as a test user (so ctx.user works exactly as in production) and answers
  * ctx.notify by printing the email instead of sending it.
  */
@@ -28,7 +28,7 @@ function freePort() {
 }
 
 function wranglerCommand(dir) {
-  if (process.env.BUILDEE_WRANGLER) return { cmd: process.execPath, args: [process.env.BUILDEE_WRANGLER] };
+  if (process.env.BUILDUO_WRANGLER) return { cmd: process.execPath, args: [process.env.BUILDUO_WRANGLER] };
   const local = path.join(dir, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
   if (fs.existsSync(local)) return { cmd: local, args: [] };
   return { cmd: process.platform === "win32" ? "npx.cmd" : "npx", args: ["--yes", "wrangler"] };
@@ -76,7 +76,7 @@ export function projectIsConnected(dir) {
 }
 
 function writeDevEnvFile(dir, values) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-dev-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "builduo-dev-"));
   fs.chmodSync(tmp, 0o700);
   const file = path.join(tmp, "dev.env");
   const own = [".dev.vars", ".env"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
@@ -87,7 +87,7 @@ function writeDevEnvFile(dir, values) {
 
 export async function dev(dir, flags = {}, log = console.log) {
   if (!fs.existsSync(path.join(dir, "wrangler.jsonc")) && !fs.existsSync(path.join(dir, "wrangler.json"))) {
-    throw new CliError("No wrangler.jsonc here. Run buildee dev in a Buildee project (npm create buildee-app).");
+    throw new CliError("No wrangler.jsonc here. Run builduo dev in a Builduo project (npm create builduo-app).");
   }
   const port = Number(flags.port ?? 8787);
   const upstreamPort = await freePort();
@@ -190,7 +190,7 @@ export async function dev(dir, flags = {}, log = console.log) {
 
   await new Promise((resolve, reject) => {
     server.once("error", (err) =>
-      reject(new CliError(err.code === "EADDRINUSE" ? `Port ${port} is in use. Try buildee dev --port ${port + 1}.` : err.message)),
+      reject(new CliError(err.code === "EADDRINUSE" ? `Port ${port} is in use. Try builduo dev --port ${port + 1}.` : err.message)),
     );
     server.listen(port, "127.0.0.1", resolve);
   });
@@ -204,7 +204,7 @@ export async function dev(dir, flags = {}, log = console.log) {
 
   const mcpUrl = `${origin}${mcpPath}`;
   log(`
-buildee dev: ${name} is running
+builduo dev: ${name} is running
 
   MCP URL      ${mcpUrl}
   Signed in as ${user.name} <${user.email}> (test user; ctx.user.id = ${user.id})

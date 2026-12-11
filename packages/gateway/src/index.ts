@@ -1,5 +1,5 @@
 /**
- * @buildee/gateway: OAuth in front of an MCP server, against any OpenID Connect provider.
+ * @builduo/gateway: OAuth in front of an MCP server, against any OpenID Connect provider.
  *
  *   - `worker.ts` (the package's default worker): a ready-to-deploy gateway configured by env vars.
  *   - `createGateway`: the same logic with hooks, to build your own deployment (several apps,

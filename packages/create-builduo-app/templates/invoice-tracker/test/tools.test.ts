@@ -1,5 +1,5 @@
 /**
- * The tools, end to end: the app runs in-process on @buildee/node with an in-memory PGlite
+ * The tools, end to end: the app runs in-process on @builduo/node with an in-memory PGlite
  * database (Postgres, no server), and each call carries identity headers signed the way the
  * gateway signs them. Run with `npm test` (Node's test runner through tsx).
  */
@@ -7,8 +7,8 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { pushSchema } from "drizzle-kit/api";
 import type { PgDatabase } from "drizzle-orm/pg-core";
-import { signGatewayHeaders } from "@buildee/framework";
-import { createNodeApp, type NodeApp } from "@buildee/node";
+import { signGatewayHeaders } from "@builduo/framework";
+import { createNodeApp, type NodeApp } from "@builduo/node";
 import worker from "../src/index.js";
 import * as schema from "../src/db/schema.js";
 

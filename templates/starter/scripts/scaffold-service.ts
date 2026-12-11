@@ -73,7 +73,7 @@ function serviceTemplate(opts: ServiceOptions): string {
     const exposure = opts.cron
       ? `schedule: { cron: "${opts.cron}" }`
       : `queue: { name: "${opts.queue}", batchSize: 10, retries: 3 }`;
-    return `import { defineService } from "@buildee/framework";
+    return `import { defineService } from "@builduo/framework";
 import { z } from "zod";
 
 /**
@@ -100,7 +100,7 @@ export const ${camel} = defineService({
   const route = opts.route ? `\n  route: { method: "${opts.route.method}", path: "${opts.route.path}" },` : "";
   // Path parameters must be input fields
   const params = (opts.route?.path.match(/\{(\w+)\}/g) ?? []).map((p) => `\n    ${p.slice(1, -1)}: z.string(),`).join("");
-  return `import { tool } from "@buildee/framework";
+  return `import { tool } from "@builduo/framework";
 import { z } from "zod";
 
 /**

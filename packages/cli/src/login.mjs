@@ -1,5 +1,5 @@
 /**
- * buildee login: OAuth 2.1 against Builduo (authorization code + PKCE, loopback redirect on any
+ * builduo login: OAuth 2.1 against Builduo (authorization code + PKCE, loopback redirect on any
  * free port, RFC 8252), for the control-plane audience. The browser does the sign-in and consent;
  * the CLI gets the code on 127.0.0.1 and keeps the tokens in its credentials file.
  */
@@ -23,7 +23,7 @@ async function registerClient(meta) {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
-      client_name: "buildee CLI",
+      client_name: "builduo CLI",
       redirect_uris: ["http://127.0.0.1/callback"],
       grant_types: ["authorization_code", "refresh_token", DEVICE_GRANT],
       response_types: ["code"],
@@ -64,7 +64,7 @@ async function metadata(url) {
  */
 export async function loginWithDeviceCode(url, flags = {}, log = console.log) {
   const meta = await metadata(url);
-  if (!meta.device_authorization_endpoint) throw new CliError(`${url} doesn't support device sign-in yet; run \`buildee login\` on a machine with a browser.`);
+  if (!meta.device_authorization_endpoint) throw new CliError(`${url} doesn't support device sign-in yet; run \`builduo login\` on a machine with a browser.`);
   const resource = `${url}/mcp`;
   let clientId = readCredentials(url)?.clientId ?? (await registerClient(meta));
 
@@ -108,7 +108,7 @@ export async function loginWithDeviceCode(url, flags = {}, log = console.log) {
     if (body.error === "expired_token") break;
     throw new CliError(`Sign-in failed: ${body.error_description ?? body.error ?? tokenRes.status}`);
   }
-  throw new CliError("The code expired before it was approved. Run `buildee login --device` again.");
+  throw new CliError("The code expired before it was approved. Run `builduo login --device` again.");
 }
 
 async function json(res, what) {
@@ -148,20 +148,20 @@ function startLoopback(state, timeoutMs) {
     }
     const done = (status, message, result) => {
       res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(`<!doctype html><title>buildee</title><p style="font-family:system-ui">${message}</p>`);
+      res.end(`<!doctype html><title>builduo</title><p style="font-family:system-ui">${message}</p>`);
       clearTimeout(timer);
       result instanceof Error ? settle.reject(result) : settle.resolve(result);
     };
     if (u.searchParams.get("state") !== state) {
-      return done(400, "This sign-in doesn't match. Run buildee login again.", new CliError("Sign-in state mismatch"));
+      return done(400, "This sign-in doesn't match. Run builduo login again.", new CliError("Sign-in state mismatch"));
     }
     const error = u.searchParams.get("error");
     if (error) {
       return done(400, "Sign-in was cancelled. You can close this tab.", new CliError(`Sign-in failed: ${u.searchParams.get("error_description") || error}`));
     }
     const value = u.searchParams.get("code");
-    if (!value) return done(400, "No code came back. Run buildee login again.", new CliError("No authorization code"));
-    done(200, "You're signed in to the buildee CLI. You can close this tab.", value);
+    if (!value) return done(400, "No code came back. Run builduo login again.", new CliError("No authorization code"));
+    done(200, "You're signed in to the builduo CLI. You can close this tab.", value);
   });
   const timer = setTimeout(() => settle.reject(new CliError("Timed out waiting for the browser sign-in.")), timeoutMs);
   return new Promise((resolve, reject) => {
@@ -212,7 +212,7 @@ export async function login(url, flags = {}, log = console.log) {
 
     log(`Opening your browser to sign in to ${url}.`);
     log(`If it doesn't open, visit:\n\n  ${authorize}\n`);
-    log("(No browser on this machine? Run `buildee login --device`.)");
+    log("(No browser on this machine? Run `builduo login --device`.)");
     if (!flags["no-browser"]) openBrowser(authorize.toString());
 
     const code = await callback.code;

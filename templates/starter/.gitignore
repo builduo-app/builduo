@@ -38,5 +38,5 @@ openapi.json
 .aider*
 !.aider.model.settings.yml
 .claude-ws
-.buildee
+.builduo
 .buildee-ws

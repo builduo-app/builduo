@@ -5,8 +5,8 @@ import { createGateway, type GatewayApp } from '../../gateway/src/core.js';
 import { routesFromOpenApi } from '../../gateway/src/api.js';
 import { clearJwksCache } from '../../gateway/src/jwks.js';
 import { mockProvider, type MockProvider } from '../../gateway/test/mock-oidc.js';
-import invoiceApp from '../../create-buildee-app/templates/invoice-tracker/src/index.js';
-import * as invoiceSchema from '../../create-buildee-app/templates/invoice-tracker/src/db/schema.js';
+import invoiceApp from '../../create-builduo-app/templates/invoice-tracker/src/index.js';
+import * as invoiceSchema from '../../create-builduo-app/templates/invoice-tracker/src/db/schema.js';
 // The example frontend's own modules: the gate runs the code a developer ships
 import { createClient } from '../../../examples/invoice-frontend/client.js';
 import { createAuth } from '../../../examples/invoice-frontend/auth.js';
@@ -16,7 +16,7 @@ import { createNodeApp, type NodeApp } from '../src/index.js';
  * Release gate for Phase 6.6 (D39): a frontend built from the app's /openapi.json signs in with
  * PKCE, lists invoices, adds one, and the same person sees it through MCP (as in Claude).
  *
- * The app is the invoice template on @buildee/node; in front of it the gateway core configured as
+ * The app is the invoice template on @builduo/node; in front of it the gateway core configured as
  * Builduo's dispatch worker is (Builduo issuer, `oauth` tokens with the app as audience and the
  * project as tenant, API tokens, the admin channel). Builduo's OAuth server is stood in for by a
  * small PKCE authorization server here; its own behaviour (consent, resource binding, rotation,

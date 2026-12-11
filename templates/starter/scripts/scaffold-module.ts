@@ -48,7 +48,7 @@ function validateName(name: string): boolean {
 // ── File Templates ──────────────────────────────────────────────────
 
 function moduleConfigTemplate(name: string, description: string): string {
-  return `import { defineModule } from "@buildee/framework";
+  return `import { defineModule } from "@builduo/framework";
 
 export default defineModule({
   name: "${name}",

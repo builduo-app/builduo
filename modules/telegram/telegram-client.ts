@@ -1,5 +1,5 @@
 import { Bot, Api } from "grammy";
-import { ServiceError } from "@buildee/framework";
+import { ServiceError } from "@builduo/framework";
 
 /**
  * Create a grammY Api instance for calling Telegram Bot API methods.

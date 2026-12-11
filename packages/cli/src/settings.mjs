@@ -1,5 +1,5 @@
 /**
- * buildee settings: show the linked project's kind and bring-your-own settings, or change them
+ * builduo settings: show the linked project's kind and bring-your-own settings, or change them
  * (--mcp-path, --entry, --build-command; an empty value clears entry and build command).
  */
 import { client } from "./api.mjs";
@@ -24,7 +24,7 @@ export async function settings(dir, flags = {}, log = console.log) {
     log(`entry          ${project.entry ?? "(wrangler.jsonc main)"}`);
     log(`build command  ${project.buildCommand ?? "(none)"}`);
   }
-  // `buildee dev` serves the same path locally
+  // `builduo dev` serves the same path locally
   const local = readLink(dir);
   if (local && local.mcpPath !== project.mcpPath) writeLink(dir, { ...local, mcpPath: project.mcpPath, kind: project.kind });
   return project;

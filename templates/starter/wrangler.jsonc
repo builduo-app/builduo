@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "my-buildee-app",
+  "name": "my-builduo-app",
   "compatibility_date": "2025-08-03",
   "compatibility_flags": ["nodejs_compat_v2"],
   "main": "./src/index.tsx",
@@ -12,7 +12,7 @@
   "r2_buckets": [
     {
       "binding": "R2_BUCKET",
-      "bucket_name": "my-buildee-app-files",
+      "bucket_name": "my-builduo-app-files",
     },
   ],
   // Jobs (ctx.enqueue). On Builduo they go to the platform's shared job queue and come back
@@ -22,7 +22,7 @@
     "producers": [
       {
         "binding": "TASK_QUEUE",
-        "queue": "my-buildee-app-jobs",
+        "queue": "my-builduo-app-jobs",
       },
     ],
   },

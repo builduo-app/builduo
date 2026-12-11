@@ -4,12 +4,12 @@
 import { readCredentials, saveCredentials } from "./config.mjs";
 import { CliError } from "./errors.mjs";
 
-const USER_AGENT = "buildee-cli/0.1";
+const USER_AGENT = "builduo-cli/0.1";
 
 export async function refreshIfNeeded(url, creds) {
-  if (!creds?.accessToken) throw new CliError(`You're not logged in to ${url}. Run \`buildee login\`.`);
+  if (!creds?.accessToken) throw new CliError(`You're not logged in to ${url}. Run \`builduo login\`.`);
   if (!creds.expiresAt || Date.now() < creds.expiresAt - 60_000) return creds;
-  if (!creds.refreshToken) throw new CliError("Your login expired. Run `buildee login` again.");
+  if (!creds.refreshToken) throw new CliError("Your login expired. Run `builduo login` again.");
   const res = await fetch(creds.tokenEndpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json", "User-Agent": USER_AGENT },
@@ -20,7 +20,7 @@ export async function refreshIfNeeded(url, creds) {
       ...(creds.resource ? { resource: creds.resource } : {}),
     }),
   });
-  if (!res.ok) throw new CliError("Your login expired or was revoked. Run `buildee login` again.");
+  if (!res.ok) throw new CliError("Your login expired or was revoked. Run `builduo login` again.");
   const body = await res.json();
   const next = {
     ...creds,
@@ -57,7 +57,7 @@ export function client(url) {
     } catch {
       // not JSON
     }
-    if (res.status === 401) throw new CliError("Builduo didn't accept your login. Run `buildee login` again.");
+    if (res.status === 401) throw new CliError("Builduo didn't accept your login. Run `builduo login` again.");
     if (!res.ok) throw new CliError(data?.message || `Builduo answered ${res.status}`);
     return data;
   }

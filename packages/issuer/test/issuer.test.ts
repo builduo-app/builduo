@@ -1,10 +1,10 @@
 /**
- * @buildee/issuer through its fetch seam: discovery, keys, registration, the authorization-code
+ * @builduo/issuer through its fetch seam: discovery, keys, registration, the authorization-code
  * flow with email-link sign-in and consent, tokens, rotation and revocation, and the abuse cases
  * the spec lists. Storage is a real local D1 (Miniflare) with the package's migrations.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearJwksCache, verifyAccessToken } from '@buildee/gateway';
+import { clearJwksCache, verifyAccessToken } from '@builduo/gateway';
 import { createIssuer, ISSUER_PATHS, LIMIT_PER_EMAIL, LIMIT_PER_IP } from '../src/issuer.js';
 // @ts-expect-error the CLI is plain JavaScript
 import { revokeStatements, USERS_SQL } from '../../cli/src/issuer.mjs';
@@ -78,7 +78,7 @@ describe('refusing to start', () => {
 	});
 
 	it('without a signing key, naming the command that makes one', async () => {
-		expect((await start({ signingKey: '' })).body.error_description).toMatch(/buildee issuer keygen/);
+		expect((await start({ signingKey: '' })).body.error_description).toMatch(/builduo issuer keygen/);
 	});
 
 	it('with no way to send mail, or no resources, or a trailing slash on the issuer URL', async () => {
@@ -493,7 +493,7 @@ describe('the CLI', () => {
 		expect(CLI_ISSUER_PATHS).toEqual(ISSUER_PATHS);
 	});
 
-	it("lists users with `buildee issuer users`' query", async () => {
+	it("lists users with `builduo issuer users`' query", async () => {
 		const { tokens } = await fullFlow(t);
 		const { results } = await db.prepare(USERS_SQL).all<{ id: string; email: string; clients: number; blocked_at: number | null }>();
 		expect(results).toEqual([expect.objectContaining({ id: claimsOf(tokens.body.access_token).sub, email: 'ada@acme.test', clients: 1, blocked_at: null })]);
@@ -510,7 +510,7 @@ describe('the CLI', () => {
 });
 
 describe('blocked people', () => {
-	it('lose refresh and sign-in after `buildee issuer revoke`', async () => {
+	it('lose refresh and sign-in after `builduo issuer revoke`', async () => {
 		const { tokens, client, browser } = await fullFlow(t);
 		// The statements the CLI sends through `wrangler d1 execute`
 		for (const sql of revokeStatements('ada@acme.test')) await db.prepare(sql).run();

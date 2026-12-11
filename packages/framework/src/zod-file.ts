@@ -8,7 +8,7 @@ import { z } from "zod";
  * - mimeTypes: allowlist of MIME types (e.g. ["image/png", "application/pdf"])
  *
  * Usage:
- *   import { zFile } from "@buildee/framework";
+ *   import { zFile } from "@builduo/framework";
  *   const inputSchema = z.object({
  *     file: zFile({ maxSize: 5 * 1024 * 1024, mimeTypes: ["image/png", "image/jpeg"] }),
  *     title: z.string(),

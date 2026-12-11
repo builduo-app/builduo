@@ -1,7 +1,7 @@
 // Stands in for wrangler in the CLI tests.
-//   deploy --dry-run --outdir <dir>   writes a one-module bundle (buildee deploy's build check)
+//   deploy --dry-run --outdir <dir>   writes a one-module bundle (builduo deploy's build check)
 // With FAKE_WRANGLER_STATE (a JSON file outside the project) it also plays a Cloudflare account
-// for buildee self-host and buildee issuer: every command is logged, secrets are kept per worker,
+// for builduo self-host and builduo issuer: every command is logged, secrets are kept per worker,
 // deploys print a URL (FAKE_WRANGLER_URLS maps worker names to URLs), d1 create prints an id and
 // d1 execute answers FAKE_WRANGLER_D1_RESULTS.
 import fs from "node:fs";

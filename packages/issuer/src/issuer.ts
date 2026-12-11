@@ -1,5 +1,5 @@
 /**
- * @buildee/issuer's request handling: OpenID discovery, JWKS, dynamic client registration,
+ * @builduo/issuer's request handling: OpenID discovery, JWKS, dynamic client registration,
  * authorization code + PKCE with email-link sign-in and consent, token and revocation endpoints.
  *
  * Paths (all at the root of the issuer URL; `ISSUER_PATHS` lists them for single-worker routing):

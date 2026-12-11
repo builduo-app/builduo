@@ -1,6 +1,6 @@
-# Buildee app guide
+# Builduo app guide
 
-This project is a **Buildee app**: a custom MCP server ("tools") that runs on Cloudflare Workers and
+This project is a **Builduo app**: a custom MCP server ("tools") that runs on Cloudflare Workers and
 is hosted by Builduo. People use its tools from Claude, ChatGPT or any MCP client. Builduo's
 gateway signs them in, checks they may use the app and tells the app who they are.
 
@@ -15,7 +15,7 @@ You write tools. Builduo handles sign-in, hosting, the database, secrets, email 
   (`ctx.tenant`), the database (`ctx.db`), secrets, email, files, models, vector search and
   connected accounts.
 - Never use `process.env`, raw Cloudflare bindings (`env.*`) or your own auth. Use `ctx`.
-- Check your work with `npx tsc --noEmit`; run it locally with `buildee dev`.
+- Check your work with `npx tsc --noEmit`; run it locally with `builduo dev`.
 
 ## A complete tool
 
@@ -23,7 +23,7 @@ You write tools. Builduo handles sign-in, hosting, the database, secrets, email 
 // src/tools.ts
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
-import { defineTools, tool } from "@buildee/framework";
+import { defineTools, tool } from "@builduo/framework";
 import { invoices } from "./db/schema.js";
 
 export default defineTools([
@@ -157,7 +157,7 @@ export const invoices = pgTable("invoices", {
   A table is renamed the same way: create the new table, copy with `INSERT INTO … SELECT …`, then
   drop the old one. Don't write `ALTER TABLE … RENAME` by hand: drizzle's snapshot wouldn't know,
   and the next generate would ask again.
-- Locally, put a `DATABASE_URL` in `.dev.vars` to use a database with `buildee dev`.
+- Locally, put a `DATABASE_URL` in `.dev.vars` to use a database with `builduo dev`.
 
 ## Secrets
 
@@ -173,7 +173,7 @@ const key = ctx.secrets.require("STRIPE_KEY");
 ```
 
 The owner sets values in the Builduo dashboard (project → Settings → Secrets) or with
-`buildee secrets set STRIPE_KEY`. Builduo refuses to deploy while a declared secret is missing and
+`builduo secrets set STRIPE_KEY`. Builduo refuses to deploy while a declared secret is missing and
 says which. Locally, put values in `.dev.vars` (never committed).
 
 ## Notifications: `ctx.notify`
@@ -263,7 +263,7 @@ Key stored files by tenant (and user) the same way as rows: `${ctx.tenant!.id}/$
 
 ## Interactive UI (MCP Apps)
 
-Set `ui: true` and return a `ui` field (type `UiSchema` from `@buildee/framework`) next to the
+Set `ui: true` and return a `ui` field (type `UiSchema` from `@builduo/framework`) next to the
 data. Clients that support MCP Apps render it; others show the data.
 
 ```ts
@@ -342,7 +342,7 @@ tool({
   gateway checks it and the call acts as the token's creator.
 - The gateway applies access mode, scopes, rate limits and usage limits to `/api` like it does to
   `/mcp`. Every API call that reaches the app is billed as a call.
-- `buildee dev` signs the test user on `/api` too and allows any localhost origin.
+- `builduo dev` signs the test user on `/api` too and allows any localhost origin.
 ### Keep the API compatible
 Services with a route back a frontend that is already deployed. Compatible changes: add routes,
 add optional input fields, add response fields. Breaking changes: removing or renaming a route or
@@ -351,7 +351,7 @@ renaming a tool or route (that changes its `operationId`). Don't make a breaking
 person asked for one; if they did, say so and explain what will stop working. Builduo checks it:
 `run_check` warns about each break (its `api` step) and `deploy` refuses it. To break the API on
 purpose, only when the person asked: `deploy` or `redeploy` with `allowBreakingApi: true`, or
-`request_change` with `allowBreakingApi: true`; `buildee deploy --allow-breaking-api`; or, for a
+`request_change` with `allowBreakingApi: true`; `builduo deploy --allow-breaking-api`; or, for a
 connected repo, a line `builduo: allow-breaking-api` in the commit message.
 ## Growing beyond one file
 
@@ -367,7 +367,7 @@ src/modules/<name>/
 ```
 
 ```ts
-import { defineService } from "@buildee/framework";
+import { defineService } from "@builduo/framework";
 
 export const nightlyReport = defineService({
   inputSchema: z.object({}),
@@ -402,11 +402,11 @@ Cron and queue runs have no `ctx.user`.
 
 ```bash
 npx tsc --noEmit         # type-check: run after every change
-buildee dev              # run locally with a test user; prints the MCP URL and an Inspector link
-buildee deploy           # ship it (refused if the project changed since your last pull)
-buildee pull             # fetch the latest code from Builduo (e.g. after a change made from Claude)
-buildee secrets set NAME # set a secret (prompted, never echoed)
-buildee logs             # recent tool calls and errors
+builduo dev              # run locally with a test user; prints the MCP URL and an Inspector link
+builduo deploy           # ship it (refused if the project changed since your last pull)
+builduo pull             # fetch the latest code from Builduo (e.g. after a change made from Claude)
+builduo secrets set NAME # set a secret (prompted, never echoed)
+builduo logs             # recent tool calls and errors
 npm test                 # the project's tests (test/*.test.ts)
 ```
 
@@ -421,7 +421,7 @@ A failing test blocks the deploy, with the test's file, name and message.
 ## Rules
 
 - TypeScript, ESM, Zod v4 (`import { z } from "zod"`). Relative imports end in `.js`.
-- Import the framework as `@buildee/framework`, never by relative path.
+- Import the framework as `@builduo/framework`, never by relative path.
 - Tools return data, not prose for the user; keep results small (page long lists).
 - Validate with Zod, not by hand. Describe fields so the model fills them correctly.
 - Every query is scoped by `tenantId` (and `userId` for personal data).
@@ -433,5 +433,5 @@ A failing test blocks the deploy, with the test's file, name and message.
 - Every deploy runs the same check: typecheck, lint errors, a stub scan and loading the app's
   tools. A handler that only returns a constant, is empty, or only throws "not implemented" is a
   stub and blocks the deploy. If a constant result is really intended (a version or ping tool),
-  put the comment `buildee-allow-constant` inside the handler.
+  put the comment `builduo-allow-constant` inside the handler.
 - Only Workers-compatible packages (no native modules, no filesystem, no child processes).

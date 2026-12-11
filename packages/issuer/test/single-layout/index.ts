@@ -1,6 +1,6 @@
-/** The app of the single-layout test: what a Buildee project's src/index.ts exports. */
+/** The app of the single-layout test: what a Builduo project's src/index.ts exports. */
 import { z } from 'zod';
-import { AppBuilder, defineTools, tool } from '@buildee/framework';
+import { AppBuilder, defineTools, tool } from '@builduo/framework';
 
 const { app } = new AppBuilder().build({
 	modules: [

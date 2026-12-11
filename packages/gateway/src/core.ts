@@ -1,10 +1,10 @@
 /**
- * The Buildee gateway (D8, D19, contract §5): OAuth in front of an MCP server, so the server
+ * The Builduo gateway (D8, D19, contract §5): OAuth in front of an MCP server, so the server
  * never handles tokens.
  *
  * On the app's MCP path it requires an access token from the configured OpenID provider for
  * this app, removes anything the client could forge and adds identity headers signed with the
- * app's secret, which the framework (or @buildee/gateway-auth) verifies. It serves the app's
+ * app's secret, which the framework (or @builduo/gateway-auth) verifies. It serves the app's
  * RFC 9728 protected-resource metadata, pointing MCP clients at the provider. The app's HTTP
  * routes under the API path (D39, `/api`) get the same checks, per-origin CORS and one record per
  * call; `<api>/external` is Builduo's admin channel. Every other path passes through minus
@@ -64,7 +64,7 @@ export interface GatewayOptions<App extends GatewayApp = GatewayApp> {
 	jwksUrl?: string | (() => Promise<string>);
 	/**
 	 * The provider's keys themselves, instead of `jwksUrl`: for a provider in the same worker
-	 * (@buildee/issuer's single layout), so the gateway never fetches its own JWKS. A key set or a
+	 * (@builduo/issuer's single layout), so the gateway never fetches its own JWKS. A key set or a
 	 * function returning one. Exactly one of `jwksUrl` and `jwks` must be set.
 	 */
 	jwks?: JwkSet | (() => JwkSet | Promise<JwkSet>);

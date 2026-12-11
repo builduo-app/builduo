@@ -7,7 +7,7 @@
  *   pglite:./data/db                 a PGlite database in that folder
  *   pglite:memory                    an in-memory PGlite database (tests)
  */
-import type { DrizzleClient } from '@buildee/framework';
+import type { DrizzleClient } from '@builduo/framework';
 
 export interface OpenDatabase {
 	db: DrizzleClient;

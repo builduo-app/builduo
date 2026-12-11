@@ -1,4 +1,4 @@
-import { defineModule } from "@buildee/framework";
+import { defineModule } from "@builduo/framework";
 
 /**
  * Library-only module: import the helpers from "./scraper" in your own services.

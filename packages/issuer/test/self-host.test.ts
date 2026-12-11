@@ -1,14 +1,14 @@
 /**
- * Self-host smoke test (spec "Testing Decisions", seam 1): a Buildee app behind the open-source
- * gateway, with @buildee/issuer as the OpenID provider instead of a mock. An MCP client discovers
+ * Self-host smoke test (spec "Testing Decisions", seam 1): a Builduo app behind the open-source
+ * gateway, with @builduo/issuer as the OpenID provider instead of a mock. An MCP client discovers
  * everything from the app's 401, registers, signs a person in by email link, calls a tool as that
  * person, refreshes, revokes, and is refused afterwards. Nothing else is contacted.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { AppBuilder, defineTools, tool } from '@buildee/framework';
-import gatewayWorker, { clearDiscoveryCache, clearRouteCache, type GatewayEnv } from '@buildee/gateway/worker';
-import { clearJwksCache } from '@buildee/gateway';
+import { AppBuilder, defineTools, tool } from '@builduo/framework';
+import gatewayWorker, { clearDiscoveryCache, clearRouteCache, type GatewayEnv } from '@builduo/gateway/worker';
+import { clearJwksCache } from '@builduo/gateway';
 import {
 	allow,
 	APP_URL,
@@ -91,7 +91,7 @@ async function rpc(token: string, body: unknown) {
 const form = (url: string, body: Record<string, string>) =>
 	fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
 
-describe('a Buildee app self-hosted with @buildee/issuer', () => {
+describe('a Builduo app self-hosted with @builduo/issuer', () => {
 	it('takes an MCP client from a 401 to a tool call as the signed-in person, then through refresh and revoke', async () => {
 		// 1. Discovery from the app's 401
 		const first = await fetch(`${APP_URL}/mcp`, { method: 'POST', body: '{}' });

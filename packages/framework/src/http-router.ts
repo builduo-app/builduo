@@ -195,7 +195,7 @@ export class HttpRouter {
       summary: http.description.split(/(?<=\.)\s/)[0],
       description: http.description,
       security: http.public ? [] : [{ oauth2: scopesOf(service) }, { bearer: [] }],
-      ...(service.exposure.mcp ? { "x-buildee-tool": service.exposure.mcp.name } : {}),
+      ...(service.exposure.mcp ? { "x-builduo-tool": service.exposure.mcp.name } : {}),
       middleware,
       request: {
         ...(hasParams ? { params: asQuery(params) } : {}),

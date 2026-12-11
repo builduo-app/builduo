@@ -1,6 +1,6 @@
-# Buildee Module Repository
+# Builduo Module Repository
 
-Pre-built modules for the Buildee framework. Install any module into your project with a single command.
+Pre-built modules for the Builduo framework. Install any module into your project with a single command.
 
 ## Available Modules
 
@@ -14,7 +14,7 @@ Third-party APIs that need the end user's own account (Google, Notion, Slack, Gi
 
 ## Usage
 
-From your Buildee project directory:
+From your Builduo project directory:
 
 ```bash
 # List available modules
@@ -32,7 +32,7 @@ Each module lives in its own directory under `modules/` and must include a `mani
 modules/
   my-module/
     manifest.json          # Module metadata + dependencies
-    module.config.ts       # Standard Buildee module config
+    module.config.ts       # Standard Builduo module config
     schemas/
       db.ts                # Drizzle schema (if needed)
     services/

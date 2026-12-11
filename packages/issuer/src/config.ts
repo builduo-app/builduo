@@ -91,7 +91,7 @@ function urlProblem(name: string, value: string): string | null {
 	return null;
 }
 
-const KEYGEN_HINT = 'generate one with `npx buildee issuer keygen` and set it with `wrangler secret put ISSUER_SIGNING_KEY`';
+const KEYGEN_HINT = 'generate one with `npx builduo issuer keygen` and set it with `wrangler secret put ISSUER_SIGNING_KEY`';
 
 /** What makes these options unsafe or incomplete, or null. */
 export function optionsProblem(o: IssuerOptions): string | null {

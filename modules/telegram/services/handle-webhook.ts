@@ -1,4 +1,4 @@
-import { route, ServiceError } from "@buildee/framework";
+import { route, ServiceError } from "@builduo/framework";
 import { z } from "zod";
 import { webhookCallback } from "grammy";
 import { createBot } from "../telegram-client.js";

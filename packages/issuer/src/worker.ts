@@ -3,7 +3,7 @@
  * the key):
  *
  *   ISSUER_URL                   required. The issuer's public URL, exactly as tokens carry it in `iss`.
- *   ISSUER_SIGNING_KEY           secret, required. Private ES256 JWK (`npx buildee issuer keygen`).
+ *   ISSUER_SIGNING_KEY           secret, required. Private ES256 JWK (`npx builduo issuer keygen`).
  *   ISSUER_SIGNING_KEY_PREVIOUS  secret, optional. The previous key, published for verification only.
  *   RESOURCES                    required. Comma-separated app URLs tokens may be issued for.
  *   ALLOWED_EMAILS               who may sign in (comma-separated); one of these two is required

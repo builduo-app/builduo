@@ -3,22 +3,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "buildee dev",
-    "deploy": "buildee deploy",
+    "dev": "builduo dev",
+    "deploy": "builduo deploy",
     "typecheck": "tsc --noEmit",
     "db:push": "drizzle-kit push",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@buildee/framework": "^0.1.0",
+    "@builduo/framework": "^0.1.0",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.12.23",
     "postgres": "^3.4.9",
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@buildee/cli": "^0.1.0",
-    "@buildee/node": "^0.1.0",
+    "@builduo/cli": "^0.1.0",
+    "@builduo/node": "^0.1.0",
     "@cloudflare/workers-types": ">=4.20260424.1",
     "dotenv": "^16.5.0",
     "drizzle-kit": "^0.31.1",

@@ -1,9 +1,9 @@
 /**
  * The standalone gateway worker: one MCP server behind any OpenID Connect provider.
  *
- *   MCP client ──OAuth──▶ your OIDC provider (Auth0, Okta, Keycloak, Entra ID, @buildee/issuer, …)
+ *   MCP client ──OAuth──▶ your OIDC provider (Auth0, Okta, Keycloak, Entra ID, @builduo/issuer, …)
  *        │
- *        └──Bearer──▶ this worker ──signed X-Builduo-User-* headers──▶ your Buildee app
+ *        └──Bearer──▶ this worker ──signed X-Builduo-User-* headers──▶ your Builduo app
  *
  * Configure with env vars (wrangler.jsonc "vars", secrets for the secret):
  *
@@ -28,7 +28,7 @@
  *   BUILDUO_GATEWAY_SECRET  secret, required. Shared with the app, which verifies the signature.
  *                           (The header contract keeps its original X-Builduo-* names.)
  *   APP                     service binding to the app's worker, or
- *   UPSTREAM_URL            the app's URL when it runs elsewhere (e.g. @buildee/node).
+ *   UPSTREAM_URL            the app's URL when it runs elsewhere (e.g. @builduo/node).
  */
 import { AppUnavailableError, createGateway, json, type GatewayApp, type GatewayApiRoute } from './core.js';
 import { DEV_ORIGIN, routesFromOpenApi } from './api.js';
@@ -202,7 +202,7 @@ async function routesOf(env: GatewayEnv, appUrl: string, apiPath: string, map: T
 export interface GatewayWorkerOptions {
 	/**
 	 * The provider's keys from the env, instead of discovery or OIDC_JWKS_URL: for a provider in
-	 * the same worker (`publicJwks` from @buildee/issuer/worker), so nothing is fetched.
+	 * the same worker (`publicJwks` from @builduo/issuer/worker), so nothing is fetched.
 	 */
 	jwks?(env: GatewayEnv): JwkSet | Promise<JwkSet>;
 }

@@ -1,5 +1,5 @@
 /**
- * Running wrangler for self-hosting: the project's own wrangler, or npx. BUILDEE_WRANGLER points
+ * Running wrangler for self-hosting: the project's own wrangler, or npx. BUILDUO_WRANGLER points
  * tests at a fake. Every call is synchronous and its output captured; failures become CliErrors
  * that show wrangler's own message.
  */
@@ -9,7 +9,7 @@ import path from "node:path";
 import { CliError } from "./errors.mjs";
 
 export function wranglerCommand(dir) {
-  if (process.env.BUILDEE_WRANGLER) return { cmd: process.execPath, args: [process.env.BUILDEE_WRANGLER] };
+  if (process.env.BUILDUO_WRANGLER) return { cmd: process.execPath, args: [process.env.BUILDUO_WRANGLER] };
   const local = path.join(dir, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
   if (fs.existsSync(local)) return { cmd: local, args: [] };
   return { cmd: process.platform === "win32" ? "npx.cmd" : "npx", args: ["--yes", "wrangler"] };

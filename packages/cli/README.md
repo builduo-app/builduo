@@ -1,31 +1,31 @@
-# @buildee/cli
+# @builduo/cli
 
-`buildee`: develop Buildee MCP servers locally, host them on Builduo, or self-host them on your
+`builduo`: develop Builduo MCP servers locally, host them on Builduo, or self-host them on your
 own Cloudflare account.
 
 ```bash
-npm create buildee-app@latest my-tools && cd my-tools
-npx buildee dev          # local server + gateway stand-in with a test user; ctx.notify is printed
-npx buildee login        # browser sign-in to Builduo (OAuth + PKCE)
-npx buildee link <id>    # connect this folder to a project made from Claude and download its code
-npx buildee pull         # get the latest revision (conflicts saved as <file>.remote, never merged)
-npx buildee secrets set STRIPE_KEY   # prompted, never echoed
-npx buildee logs --follow
+npm create builduo-app@latest my-tools && cd my-tools
+npx builduo dev          # local server + gateway stand-in with a test user; ctx.notify is printed
+npx builduo login        # browser sign-in to Builduo (OAuth + PKCE)
+npx builduo link <id>    # connect this folder to a project made from Claude and download its code
+npx builduo pull         # get the latest revision (conflicts saved as <file>.remote, never merged)
+npx builduo secrets set STRIPE_KEY   # prompted, never echoed
+npx builduo logs --follow
 ```
 
-`buildee deploy` is coming: it needs Builduo's deploy-from-bundle.
+`builduo deploy` is coming: it needs Builduo's deploy-from-bundle.
 
 Self-hosting, no Builduo (see `oss/docs/self-hosting.md`):
 
 ```bash
-npx buildee self-host                 # gateway + sign-in in front of this Workers app, then deploy
-npx buildee self-host --check         # verify the deployment against buildee.self-host.json
-npx buildee issuer users              # who has signed in
-npx buildee issuer revoke ada@acme.com
-npx buildee issuer keygen             # a new ES256 key for ISSUER_SIGNING_KEY (rotation)
+npx builduo self-host                 # gateway + sign-in in front of this Workers app, then deploy
+npx builduo self-host --check         # verify the deployment against builduo.self-host.json
+npx builduo issuer users              # who has signed in
+npx builduo issuer revoke ada@acme.com
+npx builduo issuer keygen             # a new ES256 key for ISSUER_SIGNING_KEY (rotation)
 ```
 
 Set `BUILDUO_URL` (or `--url`) to use another Builduo. Credentials live in
-`~/.config/buildee/credentials.json` (mode 600); revoke CLI sessions in the Builduo dashboard.
+`~/.config/builduo/credentials.json` (mode 600); revoke CLI sessions in the Builduo dashboard.
 
 License: Apache-2.0

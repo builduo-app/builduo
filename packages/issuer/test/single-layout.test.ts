@@ -1,5 +1,5 @@
 /**
- * The single layout end to end (seams 1 and 2 joined): the entry file `buildee self-host`
+ * The single layout end to end (seams 1 and 2 joined): the entry file `builduo self-host`
  * generates, with the vars it writes, run as the one worker in front of the app. An MCP client
  * signs a person in and calls a tool; the issuer, the gateway (keys through its jwks option) and
  * the app all answer at the app's own URL, and the worker never fetches its own JWKS.
@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { clearJwksCache } from '@buildee/gateway';
-import { clearDiscoveryCache, clearRouteCache } from '@buildee/gateway/worker';
+import { clearJwksCache } from '@builduo/gateway';
+import { clearDiscoveryCache, clearRouteCache } from '@builduo/gateway/worker';
 // @ts-expect-error the CLI is plain JavaScript
 import { generatedWorker } from '../../cli/src/self-host.mjs';
 import { Browser, codeFrom, freshDb, keyJson, pkce } from './harness.js';
@@ -32,7 +32,7 @@ beforeAll(async () => {
 	worker = (await import(ENTRY)).default as Worker;
 	let db: D1Database;
 	({ db, dispose } = await freshDb());
-	// The vars `buildee self-host --layout single --auth issuer` writes, plus its secrets and bindings
+	// The vars `builduo self-host --layout single --auth issuer` writes, plus its secrets and bindings
 	env = {
 		OIDC_ISSUER: APP_URL,
 		PUBLIC_URL: APP_URL,

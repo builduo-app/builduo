@@ -89,7 +89,7 @@ export function signingKeys(current: string, previous?: string): Promise<Signing
 	return hit;
 }
 
-/** A new private ES256 JWK, as `buildee issuer keygen` and `buildee self-host` produce. */
+/** A new private ES256 JWK, as `builduo issuer keygen` and `builduo self-host` produce. */
 export async function generateSigningKey(): Promise<JsonWebKey> {
 	const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair;
 	const jwk = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as JsonWebKey;

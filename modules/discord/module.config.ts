@@ -1,4 +1,4 @@
-import { defineModule } from "@buildee/framework";
+import { defineModule } from "@builduo/framework";
 import { sendMessage } from "./services/send-message.js";
 import { createThread } from "./services/create-thread.js";
 

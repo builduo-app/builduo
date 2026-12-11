@@ -4,12 +4,12 @@ import type { PgDatabase } from 'drizzle-orm/pg-core';
 import gatewayWorker, { clearDiscoveryCache, type GatewayEnv } from '../../gateway/src/worker.js';
 import { clearJwksCache } from '../../gateway/src/jwks.js';
 import { mockProvider, type MockProvider } from '../../gateway/test/mock-oidc.js';
-import invoiceApp from '../../create-buildee-app/templates/invoice-tracker/src/index.js';
-import * as invoiceSchema from '../../create-buildee-app/templates/invoice-tracker/src/db/schema.js';
+import invoiceApp from '../../create-builduo-app/templates/invoice-tracker/src/index.js';
+import * as invoiceSchema from '../../create-builduo-app/templates/invoice-tracker/src/db/schema.js';
 import { createNodeApp, type NodeApp } from '../src/index.js';
 
 /**
- * The exit path (D34, plan 4.6): the invoice template, unchanged, on @buildee/node, with the
+ * The exit path (D34, plan 4.6): the invoice template, unchanged, on @builduo/node, with the
  * open-source gateway signing identity headers in front and a mock OIDC provider. Runs on PGlite
  * always and on a Postgres server when TEST_DATABASE_URL is set (CI provides one).
  */
@@ -41,7 +41,7 @@ afterAll(() => {
 });
 
 for (const [label, url] of databases) {
-	describe.skipIf(!url)(`the invoice template on @buildee/node (${label})`, () => {
+	describe.skipIf(!url)(`the invoice template on @builduo/node (${label})`, () => {
 		let app: NodeApp;
 		const emails: { to: string; text: string }[] = [];
 

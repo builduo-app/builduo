@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import { and, asc, desc, eq, lt } from "drizzle-orm";
-import { defineTools, tool, type ServiceContext } from "@buildee/framework";
+import { defineTools, tool, type ServiceContext } from "@builduo/framework";
 import { invoices } from "./db/schema.js";
 
 /** The caller's rows: same tenant, same person. */

@@ -121,7 +121,7 @@ function copyModule(repoModuleDir: string, targetDir: string) {
 }
 
 // ── Fix Import Paths ────────────────────────────────────────────────
-// Repo modules import from "@buildee/framework" — no path rewriting needed.
+// Repo modules import from "@builduo/framework" — no path rewriting needed.
 
 // ── Merge Dependencies into package.json ────────────────────────────
 

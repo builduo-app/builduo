@@ -1,19 +1,19 @@
 # Invoice tracker
 
-An MCP server built with [Buildee](https://www.npmjs.com/package/@buildee/framework): add invoices,
+An MCP server built with [Builduo](https://www.npmjs.com/package/@builduo/framework): add invoices,
 list them, mark them paid and get reminded about overdue ones, from Claude, ChatGPT or any MCP
 client.
 
 ```bash
-npx buildee dev        # run locally with a test user; prints the MCP URL
-npx buildee login      # once
-npx buildee deploy     # host it on Builduo; prints the URL and "Add to Claude" details
+npx builduo dev        # run locally with a test user; prints the MCP URL
+npx builduo login      # once
+npx builduo deploy     # host it on Builduo; prints the URL and "Add to Claude" details
 ```
 
 Or host it on your own Cloudflare account, with sign-in by email link and no identity provider:
 
 ```bash
-npx buildee self-host  # asks a few questions, then sets up the gateway and sign-in and deploys
+npx builduo self-host  # asks a few questions, then sets up the gateway and sign-in and deploys
 ```
 
 The tools need a Postgres `DATABASE_URL` there too (`npx wrangler secret put DATABASE_URL`).

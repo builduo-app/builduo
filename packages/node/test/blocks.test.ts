@@ -3,10 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { AppBuilder, createPgVectors, defineTools, signGatewayHeaders, tool, type ModuleConfig } from '@buildee/framework';
+import { AppBuilder, createPgVectors, defineTools, signGatewayHeaders, tool, type ModuleConfig } from '@builduo/framework';
 import { createAnthropicClient, createDiskStorage, createMemoryVectorStore, createNodeApp, createOpenAiCompatibleClient, createS3Storage, openDatabase, optionsFromEnv } from '../src/index.js';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'buildee-node-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'builduo-node-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 describe('ctx.storage on disk', () => {

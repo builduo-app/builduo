@@ -1,5 +1,5 @@
 {
-  "name": "my-buildee-app",
+  "name": "my-builduo-app",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port=5173 --ip 0.0.0.0",
@@ -20,7 +20,7 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
-    "@buildee/framework": "workspace:*",
+    "@builduo/framework": "workspace:*",
     "@hono/zod-openapi": "^1.3.0",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.12.23",

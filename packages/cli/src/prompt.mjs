@@ -1,11 +1,11 @@
 /**
- * Questions in a terminal. Interactive when stdin is a TTY (or BUILDEE_FORCE_TTY=1, for tests that
+ * Questions in a terminal. Interactive when stdin is a TTY (or BUILDUO_FORCE_TTY=1, for tests that
  * type answers through a pipe). Answers are read line by line, so piped answers work in order.
  */
 import readline from "node:readline";
 
 export function interactive() {
-  return !!process.stdin.isTTY || process.env.BUILDEE_FORCE_TTY === "1";
+  return !!process.stdin.isTTY || process.env.BUILDUO_FORCE_TTY === "1";
 }
 
 export function createPrompter() {

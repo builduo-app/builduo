@@ -1,5 +1,5 @@
 /**
- * @buildee/node: run a Buildee app on Node instead of Cloudflare Workers (D34).
+ * @builduo/node: run a Builduo app on Node instead of Cloudflare Workers (D34).
  *
  *   ctx.db       Postgres, or PGlite in a local folder (no server)
  *   ctx.storage  a folder on disk, or any S3-compatible bucket
@@ -7,7 +7,7 @@
  *   ctx.vectors  pgvector, or an in-memory index for small apps
  *   ctx.enqueue  an in-process queue
  *
- * The app stays behind a gateway that signs who is calling (@buildee/gateway, or any proxy that
+ * The app stays behind a gateway that signs who is calling (@builduo/gateway, or any proxy that
  * signs the same headers); it never handles OAuth itself.
  */
 export { createNodeApp } from './runtime.js';

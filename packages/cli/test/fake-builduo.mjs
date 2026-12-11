@@ -118,7 +118,7 @@ export async function startFakeBuilduo(state = {}) {
       if (p === "/projects/p1/deploy" && req.method === "POST") {
         const current = data.source?.revisionId ?? null;
         if (current && body.baseRevisionId !== current) {
-          return send(409, { code: "STALE_REVISION", message: "The project changed since your last pull. Run `buildee pull`, merge, then deploy again." });
+          return send(409, { code: "STALE_REVISION", message: "The project changed since your last pull. Run `builduo pull`, merge, then deploy again." });
         }
         data.upload = { tree: readTarGz(body.tree), bundle: body.bundle ? readTarGz(body.bundle) : null, baseRevisionId: body.baseRevisionId ?? null, message: body.message, allowBreakingApi: body.allowBreakingApi };
         data.deployPolls = 0;
@@ -154,7 +154,7 @@ export async function startFakeBuilduo(state = {}) {
       if (secret && req.method === "PUT") return send(200, { name: secret[1], set: true, live: true });
       if (p === "/projects/p1/logs") return send(200, data.logs);
       if (p === "/projects/p1/settings" && req.method === "PATCH") {
-        if (data.project.kind !== "byo") return send(409, { code: "NOT_AVAILABLE", message: "Only bring-your-own projects have an MCP path, entry or build command; Buildee apps serve /mcp." });
+        if (data.project.kind !== "byo") return send(409, { code: "NOT_AVAILABLE", message: "Only bring-your-own projects have an MCP path, entry or build command; Builduo apps serve /mcp." });
         Object.assign(data.project, body);
         return send(200, data.project);
       }

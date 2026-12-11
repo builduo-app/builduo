@@ -1,15 +1,15 @@
 /**
- * The local stand-in for the Builduo gateway used by `buildee dev`. Same header contract as the
- * real one, from @buildee/gateway-auth: strip Authorization, cookies and every incoming
+ * The local stand-in for the Builduo gateway used by `builduo dev`. Same header contract as the
+ * real one, from @builduo/gateway-auth: strip Authorization, cookies and every incoming
  * X-Builduo-* header, then add the test user's identity signed with the dev secret.
  */
 import crypto from "node:crypto";
-import { GATEWAY_HEADER_PREFIX, signGatewayHeaders } from "@buildee/gateway-auth";
+import { GATEWAY_HEADER_PREFIX, signGatewayHeaders } from "@builduo/gateway-auth";
 
 /** A stable pairwise-looking id for the test user. */
 export function testUser({ email = "dev@localhost", name = "Dev User" } = {}) {
-  const digest = crypto.createHash("sha256").update(`buildee-dev:${email}`).digest("hex");
-  return { id: `ps_dev${digest.slice(0, 27)}`, email, name, scopes: ["mcp:tools"], clientId: "buildee-dev", tenant: "dev-tenant" };
+  const digest = crypto.createHash("sha256").update(`builduo-dev:${email}`).digest("hex");
+  return { id: `ps_dev${digest.slice(0, 27)}`, email, name, scopes: ["mcp:tools"], clientId: "builduo-dev", tenant: "dev-tenant" };
 }
 
 export function signIdentity(identity, { secret, method, path, now }) {

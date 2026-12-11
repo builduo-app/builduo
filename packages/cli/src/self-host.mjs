@@ -1,6 +1,6 @@
 /**
- * buildee self-host (phase 4.1): turn a Buildee Workers project into a self-hosted deployment on
- * your own Cloudflare account, with @buildee/gateway in front and sign-in from @buildee/issuer
+ * builduo self-host (phase 4.1): turn a Builduo Workers project into a self-hosted deployment on
+ * your own Cloudflare account, with @builduo/gateway in front and sign-in from @builduo/issuer
  * (or your own OpenID provider).
  *
  *   --layout single     one worker: app + gateway (+ issuer). A generated entry file routes
@@ -9,7 +9,7 @@
  *   --auth issuer|oidc  the built-in issuer, or an existing provider (--issuer-url).
  *
  * The command runs the wrangler steps itself after one confirmation (--yes skips it). Choices are
- * recorded in buildee.self-host.json (no secrets), so a re-run proposes the same answers, sets
+ * recorded in builduo.self-host.json (no secrets), so a re-run proposes the same answers, sets
  * only missing secrets, and refuses to change the layout or the issuer URL without --force.
  * `--check` verifies the deployment against the record.
  */
@@ -21,10 +21,10 @@ import { CliError } from "./errors.mjs";
 import { createPrompter, interactive } from "./prompt.mjs";
 import { deployedUrl, secretNames, wrangler } from "./wrangler.mjs";
 
-export const STATE_FILE = "buildee.self-host.json";
-const GENERATED_MARK = "buildee-self-host-hash:";
+export const STATE_FILE = "builduo.self-host.json";
+const GENERATED_MARK = "builduo-self-host-hash:";
 
-/** The issuer's paths at the root of its URL (kept in step with @buildee/issuer's ISSUER_PATHS). */
+/** The issuer's paths at the root of its URL (kept in step with @builduo/issuer's ISSUER_PATHS). */
 export const ISSUER_PATHS = ["/.well-known/openid-configuration", "/.well-known/oauth-authorization-server", "/.well-known/jwks.json", "/oauth/*", "/sign-in", "/sign-in/*", "/sign-out"];
 
 export function isIssuerPath(p) {
@@ -48,13 +48,13 @@ function readProject(dir) {
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const config = ["wrangler.jsonc", "wrangler.json"].find((f) => fs.existsSync(path.join(dir, f)));
   if (!config) {
-    if (fs.existsSync(path.join(dir, "wrangler.toml"))) throw new CliError("buildee self-host needs wrangler.jsonc (or wrangler.json); this project uses wrangler.toml.");
-    if (deps["@buildee/node"]) {
+    if (fs.existsSync(path.join(dir, "wrangler.toml"))) throw new CliError("builduo self-host needs wrangler.jsonc (or wrangler.json); this project uses wrangler.toml.");
+    if (deps["@builduo/node"]) {
       throw new CliError(
-        "Node apps (@buildee/node) aren't supported by `buildee self-host` yet.\nSet up the gateway in front of your server by hand: see oss/docs/self-hosting.md (\"Node\").",
+        "Node apps (@builduo/node) aren't supported by `builduo self-host` yet.\nSet up the gateway in front of your server by hand: see oss/docs/self-hosting.md (\"Node\").",
       );
     }
-    throw new CliError("No wrangler.jsonc here. Run `buildee self-host` in a Buildee Workers project.");
+    throw new CliError("No wrangler.jsonc here. Run `builduo self-host` in a Builduo Workers project.");
   }
   const text = fs.readFileSync(path.join(dir, config), "utf8");
   const parsed = parseJsonc(text, [], { allowTrailingComma: true });
@@ -89,7 +89,7 @@ const LAYOUTS = [
   { value: "separate", label: "separate: own workers for the gateway and sign-in. Keeps the signing key and user table out of app code, survives bad app deploys, can serve several apps" },
 ];
 const AUTHS = [
-  { value: "issuer", label: "issuer: built-in sign-in by email link (@buildee/issuer), no identity provider needed (recommended)" },
+  { value: "issuer", label: "issuer: built-in sign-in by email link (@builduo/issuer), no identity provider needed (recommended)" },
   { value: "oidc", label: "oidc: an OpenID provider you already have (Okta, Auth0, Keycloak, …)" },
 ];
 
@@ -186,8 +186,8 @@ export function generatedWorker(appImport, auth) {
   const body =
     auth === "issuer"
       ? `import app from "${appImport}";
-import { createGatewayWorker, type GatewayEnv } from "@buildee/gateway/worker";
-import issuerWorker, { isIssuerPath, publicJwks, type IssuerEnv } from "@buildee/issuer/worker";
+import { createGatewayWorker, type GatewayEnv } from "@builduo/gateway/worker";
+import issuerWorker, { isIssuerPath, publicJwks, type IssuerEnv } from "@builduo/issuer/worker";
 
 type Env = GatewayEnv & IssuerEnv & Record<string, unknown>;
 type AppHandlers = { fetch(request: Request, env: unknown, ctx: ExecutionContext): Response | Promise<Response>; scheduled?: unknown; queue?: unknown };
@@ -207,7 +207,7 @@ export default {
 };
 `
       : `import app from "${appImport}";
-import gatewayWorker, { type GatewayEnv } from "@buildee/gateway/worker";
+import gatewayWorker, { type GatewayEnv } from "@builduo/gateway/worker";
 
 type AppHandlers = { fetch(request: Request, env: unknown, ctx: ExecutionContext): Response | Promise<Response>; scheduled?: unknown; queue?: unknown };
 const handlers = app as unknown as AppHandlers;
@@ -221,7 +221,7 @@ export default {
   ...(handlers.queue ? { queue: handlers.queue } : {}),
 };
 `;
-  return `${header(`Generated by \`buildee self-host\` (single layout). Re-running the command rewrites this file and
+  return `${header(`Generated by \`builduo self-host\` (single layout). Re-running the command rewrites this file and
 refuses to overwrite your edits without --force. To stop self-hosting this way, delete it and set
 "main" in wrangler.jsonc back to the app's own entry. src/index.ts is never edited.`)}
 // ${GENERATED_MARK} ${sha(body)}
@@ -268,10 +268,10 @@ function separateFiles(project, a, ctx) {
   const compat = project.config.compatibility_date ?? "2025-08-03";
   const files = {
     "gateway/wrangler.jsonc": jsonConfig(
-      "Generated by `buildee self-host` (separate layout): the gateway in front of the app.\nRe-running the command rewrites this file.",
+      "Generated by `builduo self-host` (separate layout): the gateway in front of the app.\nRe-running the command rewrites this file.",
       {
         name: ctx.names.gateway,
-        main: "../node_modules/@buildee/gateway/dist/worker.js",
+        main: "../node_modules/@builduo/gateway/dist/worker.js",
         compatibility_date: compat,
         ...customDomain(a.customUrl),
         services: [{ binding: "APP", service: project.name }],
@@ -281,13 +281,13 @@ function separateFiles(project, a, ctx) {
   };
   if (a.auth === "issuer") {
     files["issuer/wrangler.jsonc"] = jsonConfig(
-      "Generated by `buildee self-host` (separate layout): @buildee/issuer, sign-in for the app.\nRe-running the command rewrites this file.",
+      "Generated by `builduo self-host` (separate layout): @builduo/issuer, sign-in for the app.\nRe-running the command rewrites this file.",
       {
         name: ctx.names.issuer,
-        main: "../node_modules/@buildee/issuer/dist/worker.js",
+        main: "../node_modules/@builduo/issuer/dist/worker.js",
         compatibility_date: compat,
         ...customDomain(a.customIssuerUrl),
-        d1_databases: [{ binding: "ISSUER_DB", database_name: ctx.names.database, database_id: ctx.databaseId ?? "", migrations_dir: "../node_modules/@buildee/issuer/migrations" }],
+        d1_databases: [{ binding: "ISSUER_DB", database_name: ctx.names.database, database_id: ctx.databaseId ?? "", migrations_dir: "../node_modules/@builduo/issuer/migrations" }],
         send_email: [{ name: "MAIL" }],
         vars: issuerVars(a, ctx.appUrl ?? "", ctx.issuerUrl ?? ""),
       },
@@ -309,7 +309,7 @@ function singleConfig(project, a, ctx, entry) {
   if (a.auth === "issuer") {
     const d1 = current.d1_databases ?? [];
     const i = d1.findIndex((d) => d.binding === "ISSUER_DB");
-    const entryD1 = { binding: "ISSUER_DB", database_name: ctx.names.database, database_id: ctx.databaseId ?? "", migrations_dir: "node_modules/@buildee/issuer/migrations" };
+    const entryD1 = { binding: "ISSUER_DB", database_name: ctx.names.database, database_id: ctx.databaseId ?? "", migrations_dir: "node_modules/@builduo/issuer/migrations" };
     set(["d1_databases", i < 0 ? d1.length : i], entryD1);
     const mail = current.send_email ?? [];
     if (!mail.some((m) => m.name === "MAIL")) set(["send_email", mail.length], { name: "MAIL" });
@@ -335,7 +335,7 @@ async function installPackages(dir, names) {
   const { spawnSync } = await import("node:child_process");
   const [cmd, args] = packageManager(dir);
   const r = spawnSync(cmd, [...args, ...names], { cwd: dir, stdio: "inherit", shell: process.platform === "win32" });
-  if (r.status !== 0) throw new CliError(`Installing ${names.join(", ")} failed. Install them yourself, then run \`buildee self-host\` again.`);
+  if (r.status !== 0) throw new CliError(`Installing ${names.join(", ")} failed. Install them yourself, then run \`builduo self-host\` again.`);
 }
 
 const newGatewaySecret = () => crypto.randomBytes(32).toString("base64url");
@@ -394,7 +394,7 @@ async function run(dir, project, state, a, ask, flags, log) {
   if (a.layout === "single") {
     const status = generatedState(path.join(dir, entry));
     if (status === "foreign" || (status === "edited" && !flags.force)) {
-      throw new CliError(`${entry} was edited since \`buildee self-host\` generated it${status === "foreign" ? " (or isn't generated by it)" : ""}. Pass --force to overwrite it.`);
+      throw new CliError(`${entry} was edited since \`builduo self-host\` generated it${status === "foreign" ? " (or isn't generated by it)" : ""}. Pass --force to overwrite it.`);
     }
   }
 
@@ -406,7 +406,7 @@ async function run(dir, project, state, a, ask, flags, log) {
     generated: [],
   };
 
-  const needed = ["@buildee/gateway", ...(a.auth === "issuer" ? ["@buildee/issuer"] : [])].filter((p) => !fs.existsSync(path.join(dir, "node_modules", p, "package.json")));
+  const needed = ["@builduo/gateway", ...(a.auth === "issuer" ? ["@builduo/issuer"] : [])].filter((p) => !fs.existsSync(path.join(dir, "node_modules", p, "package.json")));
   const cfg = (worker) => (a.layout === "single" || worker === "app" ? undefined : `${worker}/wrangler.jsonc`);
   const steps = [];
   const local = (label, fn) => steps.push({ label, fn, account: false });
@@ -500,7 +500,7 @@ async function run(dir, project, state, a, ask, flags, log) {
   }
 
   // One confirmation before anything changes the Cloudflare account
-  log(`\nbuildee self-host: ${a.layout} layout, ${a.auth === "issuer" ? "built-in sign-in (@buildee/issuer)" : `your OpenID provider (${a.issuerUrl})`}`);
+  log(`\nbuilduo self-host: ${a.layout} layout, ${a.auth === "issuer" ? "built-in sign-in (@builduo/issuer)" : `your OpenID provider (${a.issuerUrl})`}`);
   steps.forEach((s, i) => log(`  ${i + 1}. ${s.label}`));
   if (steps.some((s) => s.account) && !flags.yes) {
     if (!ask) throw new CliError("These steps change your Cloudflare account. Re-run with --yes to confirm.");
@@ -561,7 +561,7 @@ async function run(dir, project, state, a, ask, flags, log) {
 
 async function check(dir, flags, log) {
   const state = readState(dir);
-  if (!state) throw new CliError(`No ${STATE_FILE} here: run \`buildee self-host\` first.`);
+  if (!state) throw new CliError(`No ${STATE_FILE} here: run \`builduo self-host\` first.`);
   const problems = [];
   const ok = (m) => log(`  ok  ${m}`);
   const cfg = (worker) => (state.layout === "single" || worker === "app" ? undefined : `${worker}/wrangler.jsonc`);
@@ -569,11 +569,11 @@ async function check(dir, flags, log) {
   if (state.layout === "single") {
     const status = generatedState(path.join(dir, state.generated));
     if (status === "intact") ok(`${state.generated} is as generated`);
-    else problems.push(`${state.generated} is ${status === "absent" ? "missing" : "edited"}; re-run \`buildee self-host\``);
+    else problems.push(`${state.generated} is ${status === "absent" ? "missing" : "edited"}; re-run \`builduo self-host\``);
   } else {
     for (const w of ["gateway", ...(state.auth === "issuer" ? ["issuer"] : [])]) {
       if (fs.existsSync(path.join(dir, w, "wrangler.jsonc"))) ok(`${w}/wrangler.jsonc exists`);
-      else problems.push(`${w}/wrangler.jsonc is missing; re-run \`buildee self-host\``);
+      else problems.push(`${w}/wrangler.jsonc is missing; re-run \`builduo self-host\``);
     }
   }
 
@@ -581,7 +581,7 @@ async function check(dir, flags, log) {
   for (const [w, list] of Object.entries(wanted)) {
     const have = secretNames(dir, cfg(w));
     const lacking = list.filter((s) => !have.has(s));
-    if (lacking.length) problems.push(`${w === "app" ? state.app.worker : `${w} worker`} lacks ${lacking.join(", ")}; re-run \`buildee self-host\``);
+    if (lacking.length) problems.push(`${w === "app" ? state.app.worker : `${w} worker`} lacks ${lacking.join(", ")}; re-run \`builduo self-host\``);
     else ok(`${w === "app" ? state.app.worker : `${w} worker`} has ${list.join(", ")}`);
   }
 
@@ -603,6 +603,6 @@ async function check(dir, flags, log) {
   }
 
   if (problems.length) throw new CliError(`Problems:\n${problems.map((p) => `  ✗ ${p}`).join("\n")}`);
-  log("Self-hosted setup matches buildee.self-host.json.");
+  log("Self-hosted setup matches builduo.self-host.json.");
   return { ok: true };
 }

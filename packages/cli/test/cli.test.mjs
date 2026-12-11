@@ -1,5 +1,5 @@
 /**
- * The buildee CLI run as a process in a temp directory against a fake Builduo (plan 3.3 seam):
+ * The builduo CLI run as a process in a temp directory against a fake Builduo (plan 3.3 seam):
  * exit codes, stdout, and the requests the fake received.
  */
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startFakeBuilduo, file } from "./fake-builduo.mjs";
 
-const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "buildee.mjs");
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "builduo.mjs");
 
 function run(args, { cwd, env, input, onStdout } = {}) {
   return new Promise((resolve) => {
@@ -31,10 +31,10 @@ function run(args, { cwd, env, input, onStdout } = {}) {
 
 async function setup(state) {
   const fake = await startFakeBuilduo(state);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-home-"));
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-proj-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "builduo-home-"));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "builduo-proj-"));
   // Not "headless", so login picks the browser flow unless --device is given
-  const env = { BUILDEE_CONFIG_DIR: home, BUILDUO_URL: fake.url, SSH_CONNECTION: "", SSH_TTY: "", DISPLAY: ":0" };
+  const env = { BUILDUO_CONFIG_DIR: home, BUILDUO_URL: fake.url, SSH_CONNECTION: "", SSH_TTY: "", DISPLAY: ":0" };
   return { fake, home, cwd, env };
 }
 
@@ -114,7 +114,7 @@ test("commands that need a login say so", async () => {
   const ctx = await setup();
   const res = await run(["link", "p1"], { cwd: ctx.cwd, env: ctx.env });
   assert.equal(res.code, 1);
-  assert.match(res.stderr, /not logged in.*buildee login/);
+  assert.match(res.stderr, /not logged in.*builduo login/);
   await ctx.fake.close();
 });
 
@@ -128,7 +128,7 @@ test("link downloads the current revision; pull updates, keeps local edits and n
   assert.equal(linked.code, 0, linked.stderr);
   assert.match(linked.stdout, /Downloaded 3 files at revision rev-1/);
   assert.equal(fs.readFileSync(path.join(ctx.cwd, "src/tools.ts"), "utf8"), "v1");
-  const link = JSON.parse(fs.readFileSync(path.join(ctx.cwd, ".buildee/project.json"), "utf8"));
+  const link = JSON.parse(fs.readFileSync(path.join(ctx.cwd, ".builduo/project.json"), "utf8"));
   assert.equal(link.revisionId, "rev-1");
   assert.equal(link.projectId, "p1");
 
@@ -146,7 +146,7 @@ test("link downloads the current revision; pull updates, keeps local edits and n
   assert.equal(fs.readFileSync(path.join(ctx.cwd, "src/tools.ts.remote"), "utf8"), "v2");
   assert.ok(!fs.existsSync(path.join(ctx.cwd, "src/old.ts")));
   assert.match(pulled.stdout, /Changed both here and on Builduo[\s\S]*src\/tools\.ts/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.cwd, ".buildee/project.json"), "utf8")).revisionId, "rev-2");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.cwd, ".builduo/project.json"), "utf8")).revisionId, "rev-2");
   await ctx.fake.close();
 });
 
@@ -221,7 +221,7 @@ test("settings shows and changes a bring-your-own project's MCP path; dev picks 
   assert.match(res.stdout, /entry\s+src\/server\.ts/);
   const patch = ctx.fake.received.find((r) => r.method === "PATCH");
   assert.deepEqual(patch.body, { mcpPath: "/api/mcp", entry: "src/server.ts" });
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.cwd, ".buildee/project.json"), "utf8")).mcpPath, "/api/mcp");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.cwd, ".builduo/project.json"), "utf8")).mcpPath, "/api/mcp");
 
   ctx.fake.data.project.kind = "buildee";
   const refused = await run(["settings", "--mcp-path", "/x"], { cwd: ctx.cwd, env: ctx.env });

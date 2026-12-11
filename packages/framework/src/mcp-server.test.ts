@@ -158,7 +158,7 @@ describe("McpServerAdapter", () => {
       const body = JSON.parse(dataLines[0]);
       expect(body).toHaveProperty("result");
       expect(body.result).toHaveProperty("serverInfo");
-      expect(body.result.serverInfo.name).toBe("buildee-mcp");
+      expect(body.result.serverInfo.name).toBe("builduo-mcp");
     });
 
     it("returns 415 for non-JSON content type", async () => {

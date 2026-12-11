@@ -1,9 +1,9 @@
 {
-  "name": "@buildee/issuer",
+  "name": "@builduo/issuer",
   "version": "0.1.0",
-  "description": "A small OAuth 2.1 / OpenID provider for self-hosted Buildee apps: email-link sign-in on Cloudflare Workers and D1",
+  "description": "A small OAuth 2.1 / OpenID provider for self-hosted Builduo apps: email-link sign-in on Cloudflare Workers and D1",
   "license": "Apache-2.0",
-  "keywords": ["mcp", "oauth", "oidc", "issuer", "buildee", "cloudflare-workers", "d1"],
+  "keywords": ["mcp", "oauth", "oidc", "issuer", "cloudflare-workers", "d1"],
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -33,8 +33,8 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "@buildee/framework": "workspace:*",
-    "@buildee/gateway": "workspace:*",
+    "@builduo/framework": "workspace:*",
+    "@builduo/gateway": "workspace:*",
     "@cloudflare/workers-types": "^4.20260424.1",
     "miniflare": "^4.20260507.1",
     "typescript": "^5.8.0",

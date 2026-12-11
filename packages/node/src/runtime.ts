@@ -1,5 +1,5 @@
 /**
- * Runs a Buildee app's worker entry (`export default { fetch, queue, scheduled }`) on Node, with
+ * Runs a Builduo app's worker entry (`export default { fetch, queue, scheduled }`) on Node, with
  * Node building blocks behind ctx (D34, plan 4.6). The app is unchanged: the same gateway header
  * contract in front (the open-source gateway, or any proxy that signs it), the same tools.
  */
@@ -7,17 +7,17 @@ import {
 	createPgVectors,
 	PLATFORM_ENV_KEY,
 	type AiClient,
-	type BuildeePlatform,
+	type BuilduoPlatform,
 	type ConnectionsBackend,
 	type Notify,
 	type Storage,
-} from '@buildee/framework';
+} from '@builduo/framework';
 import { createAiClient, unconfiguredAi, type AiOptions } from './ai.js';
 import { openDatabase, type OpenDatabase } from './database.js';
 import { createDiskStorage, createS3Storage, type S3Options } from './storage.js';
 import { createMemoryVectorStore } from './vectors.js';
 
-/** What a Buildee app's src/index.ts exports. */
+/** What a Builduo app's src/index.ts exports. */
 export interface WorkerEntry {
 	fetch(request: Request, env: any, ctx: any): Response | Promise<Response>;
 	queue?(batch: any, env: any, ctx: any): Promise<void>;
@@ -29,7 +29,7 @@ export interface NodeAppOptions {
 	env?: Record<string, string | undefined>;
 	/** postgres://…, pglite:./folder or pglite:memory. No database when omitted. */
 	database?: string;
-	/** A folder (`{ dir }`), an S3 bucket, or your own Storage. Defaults to ./.buildee/storage. */
+	/** A folder (`{ dir }`), an S3 bucket, or your own Storage. Defaults to ./.builduo/storage. */
 	storage?: Storage | { dir: string } | S3Options;
 	/** A provider (`{ provider: "openai" | "anthropic", … }`) or your own AiClient. */
 	ai?: AiClient | AiOptions;
@@ -70,14 +70,14 @@ export async function createNodeApp(worker: WorkerEntry, options: NodeAppOptions
 		? options.storage
 		: options.storage && 'bucket' in options.storage
 			? createS3Storage(options.storage)
-			: createDiskStorage(options.storage && 'dir' in options.storage ? options.storage.dir : './.buildee/storage');
+			: createDiskStorage(options.storage && 'dir' in options.storage ? options.storage.dir : './.builduo/storage');
 	const ai = isAiClient(options.ai) ? options.ai : options.ai ? createAiClient(options.ai) : unconfiguredAi;
 	const memoryVectors = createMemoryVectorStore();
 	const useMemoryVectors = options.vectors === 'memory' || (options.vectors !== 'pgvector' && !database);
 
 	const pending = new Set<Promise<unknown>>();
 	const track = (p: Promise<unknown>) => {
-		const tracked = p.catch((err) => console.error('[buildee-node] background work failed:', err)).finally(() => pending.delete(tracked));
+		const tracked = p.catch((err) => console.error('[builduo-node] background work failed:', err)).finally(() => pending.delete(tracked));
 		pending.add(tracked);
 	};
 	const execCtx = { waitUntil: (p: Promise<unknown>) => track(Promise.resolve(p)), passThroughOnException() {}, props: {} };
@@ -107,14 +107,14 @@ export async function createNodeApp(worker: WorkerEntry, options: NodeAppOptions
 			if (!retry) return;
 			if (attempt === attempts) {
 				options.onJobFailed?.(queue, payload, lastError);
-				console.error(`[buildee-node] job "${queue}" failed ${attempts} times; dropped`);
+				console.error(`[builduo-node] job "${queue}" failed ${attempts} times; dropped`);
 				return;
 			}
 			await new Promise((r) => setTimeout(r, 200 * attempt));
 		}
 	}
 
-	const platform: BuildeePlatform = {
+	const platform: BuilduoPlatform = {
 		db: () => database?.db ?? null,
 		storage,
 		ai,

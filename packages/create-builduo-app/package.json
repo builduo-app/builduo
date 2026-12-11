@@ -1,12 +1,12 @@
 {
-  "name": "create-buildee-app",
+  "name": "create-builduo-app",
   "version": "0.1.0",
-  "description": "Create a Buildee MCP server project: npm create buildee-app@latest",
+  "description": "Create a Builduo MCP server project: npm create builduo-app@latest",
   "license": "Apache-2.0",
-  "keywords": ["mcp", "buildee", "builduo", "create"],
+  "keywords": ["mcp", "builduo", "create"],
   "type": "module",
   "bin": {
-    "create-buildee-app": "./bin/create-buildee-app.mjs"
+    "create-builduo-app": "./bin/create-builduo-app.mjs"
   },
   "files": ["bin", "templates", "README.md", "LICENSE"],
   "scripts": {

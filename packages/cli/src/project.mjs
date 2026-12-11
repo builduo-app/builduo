@@ -1,5 +1,5 @@
 /**
- * buildee link / pull (D27). Builduo's stored tree is canonical; each revision has an id. link
+ * builduo link / pull (D27). Builduo's stored tree is canonical; each revision has an id. link
  * downloads the current revision into a folder; pull brings the folder up to date. Nothing is
  * merged automatically: a file changed on both sides keeps your version and gets the remote one
  * next to it as `<file>.remote`.
@@ -15,7 +15,7 @@ const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
 function safePath(dir, rel) {
   const abs = path.resolve(dir, rel);
-  if (!abs.startsWith(path.resolve(dir) + path.sep) || rel.split(/[\\/]/).includes(".buildee")) {
+  if (!abs.startsWith(path.resolve(dir) + path.sep) || rel.split(/[\\/]/).includes(".builduo")) {
     throw new CliError(`Refusing to write outside the project: ${rel}`);
   }
   return abs;
@@ -48,7 +48,7 @@ async function fetchSource(api, projectId) {
 /** The linked project, or a clear error. */
 export function requireLink(dir) {
   const link = readLink(dir);
-  if (!link?.projectId) throw new CliError("This folder isn't linked to a Builduo project. Run `buildee link <projectId>`.");
+  if (!link?.projectId) throw new CliError("This folder isn't linked to a Builduo project. Run `builduo link <projectId>`.");
   return link;
 }
 
@@ -57,9 +57,9 @@ export async function linkProject(dir, projectId, flags = {}, log = console.log)
   const api = client(url);
   if (!projectId) {
     const { projects } = await api.get("/projects");
-    if (!projects?.length) throw new CliError("You have no Builduo projects yet. Create one with `buildee deploy` or from Claude.");
+    if (!projects?.length) throw new CliError("You have no Builduo projects yet. Create one with `builduo deploy` or from Claude.");
     throw new CliError(
-      `Which project? Run \`buildee link <projectId>\` with one of:\n${projects.map((p) => `  ${p.projectId}  ${p.name ?? ""}  ${p.url ?? ""}`).join("\n")}`,
+      `Which project? Run \`builduo link <projectId>\` with one of:\n${projects.map((p) => `  ${p.projectId}  ${p.name ?? ""}  ${p.url ?? ""}`).join("\n")}`,
     );
   }
   const project = await api.get(`/projects/${projectId}`);

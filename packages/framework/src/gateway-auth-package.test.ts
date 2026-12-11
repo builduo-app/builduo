@@ -5,7 +5,7 @@ import { signGatewayHeaders } from "./gateway-contract.js";
 import { verifyBuilduoRequest, withBuilduoIdentity } from "../../gateway-auth/src/index.js";
 
 /**
- * @buildee/gateway-auth (3.5) is the framework's gateway contract for servers without the
+ * @builduo/gateway-auth (3.5) is the framework's gateway contract for servers without the
  * framework. Its copy of the contract must not drift, and it must accept what the gateway signs.
  */
 const SECRET = "b".repeat(64);
@@ -18,7 +18,7 @@ const identity = {
   tenant: "t1",
 };
 
-describe("@buildee/gateway-auth", () => {
+describe("@builduo/gateway-auth", () => {
   it("ships the same contract as the framework (run `pnpm run sync` in packages/gateway-auth)", () => {
     const here = path.dirname(new URL(import.meta.url).pathname);
     const original = fs.readFileSync(path.join(here, "gateway-contract.ts"), "utf8");

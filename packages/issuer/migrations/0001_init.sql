@@ -1,11 +1,11 @@
--- @buildee/issuer schema. Times are epoch seconds. Credentials (codes, tokens, links, session ids)
+-- @builduo/issuer schema. Times are epoch seconds. Credentials (codes, tokens, links, session ids)
 -- are stored only as SHA-256 hashes, so reading the database never yields a usable credential.
 
 CREATE TABLE users (
   id TEXT PRIMARY KEY,                -- usr_ + 26 base32 characters; never reused
   email TEXT NOT NULL UNIQUE,         -- lowercased
   created_at INTEGER NOT NULL,
-  blocked_at INTEGER                  -- set by `buildee issuer revoke`
+  blocked_at INTEGER                  -- set by `builduo issuer revoke`
 );
 
 CREATE TABLE clients (

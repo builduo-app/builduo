@@ -8,7 +8,7 @@
  * Paths are the provider's own API paths (GitHub's, Slack's, Notion's), resolved against the
  * provider's base URL by whoever holds the credential. That keeps tool code independent of the
  * credential broker: Builduo runs OpenConnector today and will run its own broker later, and a
- * self-hosted app can plug in any backend (`BuildeePlatform.connections`). Which account a call
+ * self-hosted app can plug in any backend (`BuilduoPlatform.connections`). Which account a call
  * uses (the project's, or the caller's own) is decided by the backend, never by tool code.
  *
  * `ctx.oomol` (the OpenConnector client with its action catalog) stays available for apps that

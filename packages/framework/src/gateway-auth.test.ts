@@ -176,7 +176,7 @@ describe("gateway authentication on /mcp", () => {
 
 describe("one contract on both sides", () => {
   it("headers signed by the gateway are accepted by the framework's /mcp", async () => {
-    // The gateway's own signing code (@buildee/gateway, which the dispatch worker runs on)
+    // The gateway's own signing code (@builduo/gateway, which the dispatch worker runs on)
     const { applyIdentity } = await import("../../gateway/src/signing.js");
     const headers = new Headers({
       "Content-Type": "application/json",

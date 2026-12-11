@@ -2,7 +2,7 @@
  * ctx.vectors on Node: pgvector comes from the framework (it works on Postgres and on PGlite with
  * the vector extension); this is the in-memory index for small apps and tests.
  */
-import type { VectorMatch, Vectors } from '@buildee/framework';
+import type { VectorMatch, Vectors } from '@builduo/framework';
 
 function cosine(a: number[], b: number[]): number {
 	if (a.length !== b.length) throw new Error(`ctx.vectors: vectors have different lengths (${a.length} and ${b.length})`);

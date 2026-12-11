@@ -227,7 +227,7 @@ describe("/openapi.json", () => {
     expect(list.operationId).toBe("listInvoices");
     expect(list.description).toMatch(/caller's invoices/);
     expect(list.security).toEqual([{ oauth2: [] }, { bearer: [] }]);
-    expect(list["x-buildee-tool"]).toBe("list_invoices");
+    expect(list["x-builduo-tool"]).toBe("list_invoices");
     expect(Object.keys(list.responses).sort()).toEqual(["200", "400", "401", "402", "403", "404", "429", "500"]);
     expect(list.parameters.map((p: any) => p.name).sort()).toEqual(["limit", "unpaidOnly"]);
 
@@ -240,7 +240,7 @@ describe("/openapi.json", () => {
 
     const hook = d.paths["/api/telegram/webhook"].post;
     expect(hook.security).toEqual([]);
-    expect(hook["x-buildee-tool"]).toBeUndefined();
+    expect(hook["x-builduo-tool"]).toBeUndefined();
     expect(hook.responses).not.toHaveProperty("401");
   });
 

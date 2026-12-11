@@ -1,7 +1,7 @@
 /**
- * buildee issuer keygen | users | revoke <email>: administer a self-hosted @buildee/issuer. The
+ * builduo issuer keygen | users | revoke <email>: administer a self-hosted @builduo/issuer. The
  * commands talk to its D1 database through `wrangler d1 execute --remote`, using the database
- * recorded in buildee.self-host.json.
+ * recorded in builduo.self-host.json.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -23,7 +23,7 @@ export async function keygen(log = console.log) {
 function issuerDb(dir) {
   const p = path.join(dir, STATE_FILE);
   const state = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : null;
-  if (!state?.issuer?.database) throw new CliError(`No self-hosted issuer recorded here (${STATE_FILE}). Run \`buildee self-host --auth issuer\` first.`);
+  if (!state?.issuer?.database) throw new CliError(`No self-hosted issuer recorded here (${STATE_FILE}). Run \`builduo self-host --auth issuer\` first.`);
   return { database: state.issuer.database, config: state.layout === "separate" ? "issuer/wrangler.jsonc" : undefined };
 }
 
@@ -73,7 +73,7 @@ export function revokeStatements(email) {
 
 export function revoke(dir, email, log = console.log) {
   const statements = revokeStatements(email);
-  if (!statements) throw new CliError("Usage: buildee issuer revoke <email>");
+  if (!statements) throw new CliError("Usage: builduo issuer revoke <email>");
   const e = String(email).trim().toLowerCase();
   execute(dir, statements.join("; "));
   log(`${e} is blocked: their sessions and refresh tokens are gone, and they can't sign in again.`);

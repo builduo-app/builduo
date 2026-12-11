@@ -5,6 +5,6 @@ drizzle/
 .dev.vars
 .env
 .env.*
-.buildee/
+.builduo/
 .DS_Store
 *.log

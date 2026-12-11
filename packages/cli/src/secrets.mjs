@@ -1,5 +1,5 @@
 /**
- * buildee secrets set NAME / buildee secrets list (D18). The value comes from a hidden prompt or
+ * builduo secrets set NAME / builduo secrets list (D18). The value comes from a hidden prompt or
  * stdin, never the command line (shell history) and is never printed.
  */
 import readline from "node:readline";
@@ -34,9 +34,9 @@ function promptHidden(question) {
 }
 
 export async function setSecret(dir, name, flags = {}, log = console.log) {
-  if (!name) throw new CliError("Usage: buildee secrets set NAME   (the value is asked for, or read from stdin)");
+  if (!name) throw new CliError("Usage: builduo secrets set NAME   (the value is asked for, or read from stdin)");
   if (flags.value !== undefined) {
-    throw new CliError("Don't pass secret values as arguments (they end up in shell history). Run `buildee secrets set NAME` and paste it when asked, or pipe it in.");
+    throw new CliError("Don't pass secret values as arguments (they end up in shell history). Run `builduo secrets set NAME` and paste it when asked, or pipe it in.");
   }
   const value = process.stdin.isTTY ? await promptHidden(`Value for ${name}: `) : await readStdin();
   if (!value) throw new CliError("No value given; nothing was changed.");
@@ -51,6 +51,6 @@ export async function listSecrets(dir, flags = {}, log = console.log) {
   const { secrets, setUrl } = await client(builduoUrl(flags, link)).get(`/projects/${projectIdOf(dir, flags)}/secrets`);
   if (!secrets.length) log("This project declares no secrets.");
   for (const s of secrets) log(`  ${s.set ? "set    " : "MISSING"}  ${s.name}${s.required ? "" : " (optional)"}${s.description ? `  ${s.description}` : ""}`);
-  if (secrets.some((s) => !s.set && s.required)) log(`\nSet missing ones with \`buildee secrets set NAME\` or at ${setUrl}`);
+  if (secrets.some((s) => !s.set && s.required)) log(`\nSet missing ones with \`builduo secrets set NAME\` or at ${setUrl}`);
   return secrets;
 }

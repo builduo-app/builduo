@@ -1,12 +1,12 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { AppBuilder, defineTools, tool } from '@buildee/framework';
+import { AppBuilder, defineTools, tool } from '@builduo/framework';
 import worker, { clearDiscoveryCache, clearRouteCache, type GatewayEnv } from '../src/worker.js';
 import { clearJwksCache } from '../src/jwks.js';
 import { mockProvider, type MockProvider } from './mock-oidc.js';
 
 /**
- * Self-host smoke (spec "Testing Decisions"): a Buildee app behind the open-source gateway with a
+ * Self-host smoke (spec "Testing Decisions"): a Builduo app behind the open-source gateway with a
  * mock OIDC provider, no Builduo anywhere. An MCP client discovers the provider from the app's
  * metadata, gets a token, lists and calls a tool; spoofed identity headers never reach the tool.
  */
@@ -83,7 +83,7 @@ async function rpc(token: string, body: unknown, extra: Record<string, string> =
 	return { status: res.status, body: JSON.parse(data) };
 }
 
-describe('a Buildee app self-hosted behind the open-source gateway', () => {
+describe('a Builduo app self-hosted behind the open-source gateway', () => {
 	it('lets an MCP client complete OAuth discovery and call a tool, with spoofed headers stripped', async () => {
 		// 1. Unauthenticated: 401 pointing at the protected-resource metadata
 		const first = await fetch(`${APP_URL}/mcp`, { method: 'POST', body: '{}' });

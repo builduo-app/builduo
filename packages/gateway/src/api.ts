@@ -128,7 +128,7 @@ const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 /**
  * The route table in an app's OpenAPI document (`/openapi.json`, as the framework writes it):
- * `security: []` is a public route, the `oauth2` requirement lists its scopes, `x-buildee-tool`
+ * `security: []` is a public route, the `oauth2` requirement lists its scopes, `x-builduo-tool`
  * names the tool it is the HTTP face of. Paths outside `apiPath`, and the admin channel, are left
  * out. Builduo derives the same table when it publishes the gateway config.
  */
@@ -147,7 +147,7 @@ export function routesFromOpenApi(doc: unknown, apiPath = '/api'): GatewayApiRou
 				method: method.toUpperCase(),
 				path,
 				public: !!security && security.length === 0,
-				...(typeof op['x-buildee-tool'] === 'string' ? { tool: op['x-buildee-tool'] } : {}),
+				...(typeof op['x-builduo-tool'] === 'string' ? { tool: op['x-builduo-tool'] } : {}),
 				scopes: Array.isArray(oauth) ? oauth.filter((s: unknown): s is string => typeof s === 'string') : [],
 			});
 		}

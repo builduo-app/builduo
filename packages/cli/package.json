@@ -1,18 +1,17 @@
 {
-  "name": "@buildee/cli",
+  "name": "@builduo/cli",
   "version": "0.1.0",
-  "description": "buildee: develop Buildee MCP servers locally, host them on Builduo, or self-host them on Cloudflare",
+  "description": "builduo: develop Builduo MCP servers locally, host them on Builduo, or self-host them on Cloudflare",
   "license": "Apache-2.0",
   "keywords": [
     "mcp",
-    "buildee",
     "builduo",
     "cli",
     "cloudflare-workers"
   ],
   "type": "module",
   "bin": {
-    "buildee": "./bin/buildee.mjs"
+    "builduo": "./bin/builduo.mjs"
   },
   "files": [
     "bin",
@@ -22,7 +21,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "pretest": "pnpm --filter @buildee/gateway-auth build"
+    "pretest": "pnpm --filter @builduo/gateway-auth build"
   },
   "publishConfig": {
     "access": "public"
@@ -31,7 +30,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@buildee/gateway-auth": "workspace:^",
+    "@builduo/gateway-auth": "workspace:^",
     "jsonc-parser": "^3.3.1"
   }
 }

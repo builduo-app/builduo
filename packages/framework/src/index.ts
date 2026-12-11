@@ -130,7 +130,7 @@ export type {
 
 // Builduo-connected switch and runtime building blocks (plan 4.2, 4.6)
 export { isBuilduoConnected, platformOf, BUILDUO_CONNECTED_ENV, PLATFORM_ENV_KEY } from "./platform.js";
-export type { BuildeePlatform } from "./platform.js";
+export type { BuilduoPlatform } from "./platform.js";
 
 // Integrations (OpenConnector client for external services)
 export {

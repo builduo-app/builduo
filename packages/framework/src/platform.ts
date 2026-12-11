@@ -1,7 +1,7 @@
 /**
- * Where a Buildee app runs, and whether it is connected to Builduo (plan 4.2, D34).
+ * Where a Builduo app runs, and whether it is connected to Builduo (plan 4.2, D34).
  *
- * Buildee is the open framework; Builduo is one place to host it. Everything that talks to
+ * Builduo is the open framework; Builduo is one place to host it. Everything that talks to
  * Builduo sits behind one switch, off unless turned on:
  *
  *   - `/api/external/*`, Builduo's admin channel (health, tool list, scheduled runs);
@@ -13,8 +13,8 @@
  * force it with `features.builduo`. Gateway header verification on /mcp is not part of the
  * switch: it is the identity contract whether Builduo's gateway or the open-source one signs.
  *
- * A runtime other than Cloudflare Workers (`@buildee/node`) passes its own building blocks in
- * the env under `BUILDEE_PLATFORM`; the framework uses them instead of Cloudflare bindings.
+ * A runtime other than Cloudflare Workers (`@builduo/node`) passes its own building blocks in
+ * the env under `BUILDUO_PLATFORM`; the framework uses them instead of Cloudflare bindings.
  */
 import type { AiClient, Storage, Vectors } from "./building-blocks.js";
 import type { DrizzleClient } from "./database.js";
@@ -33,13 +33,13 @@ export function isBuilduoConnected(env: unknown, features?: { builduo?: boolean 
 }
 
 /** The env key a non-Cloudflare runtime puts its building blocks under. */
-export const PLATFORM_ENV_KEY = "BUILDEE_PLATFORM";
+export const PLATFORM_ENV_KEY = "BUILDUO_PLATFORM";
 
 /**
  * Building blocks supplied by the runtime. Each one left out falls back to the Cloudflare
  * implementation (R2, Workers AI, pgvector, queue bindings, DATABASE_URL).
  */
-export interface BuildeePlatform {
+export interface BuilduoPlatform {
   /** The database for one request (or job); null when the app has none. */
   db?: () => DrizzleClient | null;
   storage?: Storage;
@@ -57,7 +57,7 @@ export interface BuildeePlatform {
   connections?: ConnectionsBackend;
 }
 
-export function platformOf(env: unknown): BuildeePlatform {
+export function platformOf(env: unknown): BuilduoPlatform {
   const value = (env as Record<string, unknown> | undefined)?.[PLATFORM_ENV_KEY];
-  return value && typeof value === "object" ? (value as BuildeePlatform) : {};
+  return value && typeof value === "object" ? (value as BuilduoPlatform) : {};
 }

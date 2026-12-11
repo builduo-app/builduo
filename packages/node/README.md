@@ -1,6 +1,6 @@
-# @buildee/node
+# @builduo/node
 
-Run a Buildee app on Node instead of Cloudflare Workers: the same app, unchanged, with Node
+Run a Builduo app on Node instead of Cloudflare Workers: the same app, unchanged, with Node
 implementations behind `ctx`.
 
 | | Node implementation |
@@ -11,15 +11,15 @@ implementations behind `ctx`.
 | `ctx.vectors` | pgvector in the database (works on PGlite too), or an in-memory index for small apps |
 | `ctx.enqueue` | an in-process queue, with retries |
 
-The app keeps the same identity contract: put `@buildee/gateway` (or any proxy that signs the
+The app keeps the same identity contract: put `@builduo/gateway` (or any proxy that signs the
 same headers) in front, pointing at your OpenID provider. The app never handles OAuth.
 
 ## Run
 
 ```bash
-npm install @buildee/node
+npm install @builduo/node
 npx drizzle-kit push                     # create the tables (DATABASE_URL in drizzle.config.ts)
-node --env-file=.env node_modules/.bin/buildee-node src/index.ts --port 8788
+node --env-file=.env node_modules/.bin/builduo-node src/index.ts --port 8788
 ```
 
 `.env`:
@@ -41,7 +41,7 @@ Then run the gateway with `UPSTREAM_URL=http://127.0.0.1:8788`.
 ## From code
 
 ```ts
-import { serve } from "@buildee/node";
+import { serve } from "@builduo/node";
 import app from "./src/index.js";
 
 await serve(app, {

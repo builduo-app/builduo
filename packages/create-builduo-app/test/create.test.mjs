@@ -1,5 +1,5 @@
 /**
- * create-buildee-app run as a process in a temp directory (plan 3.2): the project it writes is
+ * create-builduo-app run as a process in a temp directory (plan 3.2): the project it writes is
  * named after the directory, has its dotfiles and guide, and type-checks against the framework.
  */
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const BIN = path.join(here, "..", "bin", "create-buildee-app.mjs");
+const BIN = path.join(here, "..", "bin", "create-builduo-app.mjs");
 const V2 = path.resolve(here, "..", "..", "..");
 const REPO = path.resolve(V2, "..");
 const TSC = path.join(V2, "packages", "framework", "node_modules", ".bin", "tsc");
@@ -21,11 +21,11 @@ function create(args, cwd) {
 }
 
 test("creates a named invoice-tracker project that type-checks", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "create-buildee-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "create-builduo-"));
   const res = create(["My Invoices", "--no-install"], tmp);
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /Created my-invoices/);
-  assert.match(res.stdout, /npx buildee dev/);
+  assert.match(res.stdout, /npx builduo dev/);
   assert.match(res.stdout, /npm install/);
 
   const dir = path.join(tmp, "My Invoices");
@@ -35,7 +35,7 @@ test("creates a named invoice-tracker project that type-checks", () => {
   assert.ok(!fs.existsSync(path.join(dir, "gitignore")));
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
   assert.equal(pkg.name, "my-invoices");
-  assert.match(pkg.dependencies["@buildee/framework"], /^\^0\./, "a semver range, not a workspace link");
+  assert.match(pkg.dependencies["@builduo/framework"], /^\^0\./, "a semver range, not a workspace link");
   assert.match(fs.readFileSync(path.join(dir, "wrangler.jsonc"), "utf8"), /"name": "my-invoices"/);
   assert.match(fs.readFileSync(path.join(dir, "src/app.config.ts"), "utf8"), /name: "my-invoices"/);
 
@@ -47,7 +47,7 @@ test("creates a named invoice-tracker project that type-checks", () => {
 });
 
 test("refuses a non-empty directory and an unknown template", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "create-buildee-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "create-builduo-"));
   fs.mkdirSync(path.join(tmp, "taken"));
   fs.writeFileSync(path.join(tmp, "taken", "x"), "");
   const taken = create(["taken", "--no-install"], tmp);

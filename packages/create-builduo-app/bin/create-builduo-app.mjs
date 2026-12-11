@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * npm create buildee-app [directory] [--template invoice-tracker] [--no-install]
+ * npm create builduo-app [directory] [--template invoice-tracker] [--no-install]
  *
  * Copies a template, names the project after the directory, installs dependencies and prints the
  * next steps. No dependencies of its own, so `npm create` starts fast.
@@ -19,7 +19,7 @@ const RENAMES = { gitignore: ".gitignore", "dev.vars.example": ".dev.vars.exampl
 const NAMED_FILES = ["package.json", "wrangler.jsonc", "src/app.config.ts"];
 
 function usage() {
-  return `Usage: npm create buildee-app@latest [directory] -- [options]
+  return `Usage: npm create builduo-app@latest [directory] -- [options]
 
 Options:
   --template <name>   Template to start from (${listTemplates().join(", ")})
@@ -57,7 +57,7 @@ function projectName(dir) {
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 50);
-  return name || "buildee-app";
+  return name || "builduo-app";
 }
 
 function detectPackageManager() {
@@ -132,9 +132,9 @@ async function main() {
   console.log(`
 Next steps:
   cd ${rel}${opts.install ? "" : `\n  ${pm} install`}
-  ${run} buildee dev       # run it locally with a test user and call a tool
-  ${run} buildee login     # sign in to Builduo (once)
-  ${run} buildee deploy    # host it and get an "Add to Claude" link
+  ${run} builduo dev       # run it locally with a test user and call a tool
+  ${run} builduo login     # sign in to Builduo (once)
+  ${run} builduo deploy    # host it and get an "Add to Claude" link
 
 Your tools are in src/tools.ts. Coding agents read AGENTS.md.`);
   return 0;

@@ -1,9 +1,9 @@
-# @buildee/gateway
+# @builduo/gateway
 
 OAuth in front of an MCP server, against any OpenID Connect provider that issues JWT access
 tokens (Auth0, Okta, Keycloak, Microsoft Entra ID, Zitadel with JWT tokens, …), or
-[`@buildee/issuer`](../issuer) when you have none. It is the same gateway logic Builduo runs for
-the apps it hosts, packaged to self-host. `npx buildee self-host` sets both up for you.
+[`@builduo/issuer`](../issuer) when you have none. It is the same gateway logic Builduo runs for
+the apps it hosts, packaged to self-host. `npx builduo self-host` sets both up for you.
 
 Google sign-in doesn't work directly: Google's access tokens are opaque, not JWTs, so the
 gateway can't verify them. Use a provider that federates Google sign-in and issues its own JWTs.
@@ -11,7 +11,7 @@ gateway can't verify them. Use a provider that federates Google sign-in and issu
 ```
 MCP client ──OAuth──▶ your OIDC provider
      │
-     └──Bearer token──▶ @buildee/gateway ──signed identity headers──▶ your Buildee app
+     └──Bearer token──▶ @builduo/gateway ──signed identity headers──▶ your Builduo app
 ```
 
 On the app's MCP path (`/mcp`) the gateway:
@@ -23,7 +23,7 @@ On the app's MCP path (`/mcp`) the gateway:
 4. removes `Authorization`, cookies and any `X-Builduo-*` header the client sent, and adds the
    caller's identity in `X-Builduo-User-*` headers signed with a secret shared with the app.
 
-The app (via `@buildee/framework`, or `@buildee/gateway-auth` for other servers) verifies the
+The app (via `@builduo/framework`, or `@builduo/gateway-auth` for other servers) verifies the
 signature and never sees a token. Other paths pass through without client-sent `X-Builduo-*`
 headers; `/__*` paths are never forwarded. The header names keep their original `X-Builduo-`
 prefix: it is the contract both the hosted and the self-hosted gateway sign.
@@ -35,8 +35,8 @@ answers CORS preflights for `CORS_ORIGINS` only. `/api/external` is reserved for
 ## Deploy on Cloudflare
 
 ```bash
-npm install @buildee/gateway
-cp node_modules/@buildee/gateway/wrangler.example.jsonc wrangler.jsonc   # fill in the placeholders
+npm install @builduo/gateway
+cp node_modules/@builduo/gateway/wrangler.example.jsonc wrangler.jsonc   # fill in the placeholders
 openssl rand -hex 32                                                    # the shared secret
 wrangler secret put BUILDUO_GATEWAY_SECRET                              # here and on the app
 wrangler deploy
@@ -51,7 +51,7 @@ access tokens carry your app's URL (`PUBLIC_URL`, or `OIDC_AUDIENCE`) as their a
 |---|---|
 | `OIDC_ISSUER` | required: the issuer, exactly as in the tokens |
 | `BUILDUO_GATEWAY_SECRET` | required secret (32+ characters), shared with the app |
-| `APP` / `UPSTREAM_URL` | the app: a service binding, or a URL (e.g. an `@buildee/node` server) |
+| `APP` / `UPSTREAM_URL` | the app: a service binding, or a URL (e.g. an `@builduo/node` server) |
 | `PUBLIC_URL` | the app's public URL; defaults to the request origin |
 | `OIDC_AUDIENCE` | the `aud` tokens must carry; defaults to `PUBLIC_URL` |
 | `OIDC_JWKS_URL` | skips OpenID discovery |
@@ -73,7 +73,7 @@ a usage limit reached, while `tools/list` keeps working) and `onToolCalls` (stor
 The provider's keys come from `jwksUrl` (a URL, or a function that looks it up) or, for a provider
 in the same worker, from `jwks`: a key set or a function returning one, so the gateway never
 fetches its own JWKS. Set exactly one. The env-configured worker takes the same through
-`createGatewayWorker({ jwks: (env) => … })`; the single layout of `buildee self-host` passes
-`publicJwks` from `@buildee/issuer/worker`.
+`createGatewayWorker({ jwks: (env) => … })`; the single layout of `builduo self-host` passes
+`publicJwks` from `@builduo/issuer/worker`.
 
 License: Apache-2.0

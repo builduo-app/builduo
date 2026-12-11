@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AwsClient } from 'aws4fetch';
-import type { Storage, StorageBody, StoredFile, StoredObject } from '@buildee/framework';
+import type { Storage, StorageBody, StoredFile, StoredObject } from '@builduo/framework';
 
 /** Keys are relative paths: no empty segments, no `.` or `..`, no leading slash or backslash. */
 export function checkKey(key: string): string {

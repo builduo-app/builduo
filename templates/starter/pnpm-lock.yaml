@@ -11,7 +11,7 @@ importers:
       '@browserbasehq/stagehand':
         specifier: '2.5'
         version: 2.5.8(@cfworker/json-schema@4.1.1)(deepmerge@4.3.1)(dotenv@16.6.1)(react@19.2.5)(supports-color@10.2.2)(zod@4.3.6)
-      '@buildee/framework':
+      '@builduo/framework':
         specifier: workspace:*
         version: link:../v2-projects/packages/framework
       '@cloudflare/ai-chat':

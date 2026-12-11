@@ -218,7 +218,7 @@ export function route<
 export interface DefineToolsOptions {
   /**
    * Secrets the tools read with `ctx.secrets`, by name → description. Builduo lists missing ones
-   * and refuses to deploy until they're set (dashboard or `buildee secrets set NAME`).
+   * and refuses to deploy until they're set (dashboard or `builduo secrets set NAME`).
    */
   secrets?: Record<string, string>;
   /** Other environment variables, as in a module's `env`. */

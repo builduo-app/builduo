@@ -1,5 +1,5 @@
 /**
- * buildee dev for real: a project from create-buildee-app under wrangler dev, behind the local
+ * builduo dev for real: a project from create-builduo-app under wrangler dev, behind the local
  * gateway stand-in. The framework's /mcp sees the signed test user (a forged header is stripped)
  * and ctx.notify is printed instead of sent.
  */
@@ -15,8 +15,8 @@ import { projectIsConnected } from "../src/dev.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const V2 = path.resolve(here, "..", "..", "..");
-const BIN = path.join(here, "..", "bin", "buildee.mjs");
-const CREATE = path.join(V2, "packages", "create-buildee-app", "bin", "create-buildee-app.mjs");
+const BIN = path.join(here, "..", "bin", "builduo.mjs");
+const CREATE = path.join(V2, "packages", "create-builduo-app", "bin", "create-builduo-app.mjs");
 const hasWrangler = fs.existsSync(path.join(V2, "node_modules", ".bin", "wrangler"));
 
 const freePort = () =>
@@ -28,14 +28,14 @@ const freePort = () =>
   });
 
 test("dev serves /mcp as a signed test user and prints ctx.notify", { skip: !hasWrangler && "wrangler not installed", timeout: 120_000 }, async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-dev-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "builduo-dev-"));
   assert.equal(spawnSync(process.execPath, [CREATE, "app", "--no-install"], { cwd: tmp }).status, 0);
   const dir = path.join(tmp, "app");
   fs.symlinkSync(path.join(V2, "node_modules"), path.join(dir, "node_modules"));
   fs.writeFileSync(
     path.join(dir, "src", "tools.ts"),
     `import { z } from "zod";
-import { defineTools, tool } from "@buildee/framework";
+import { defineTools, tool } from "@builduo/framework";
 export default defineTools([
   tool({ name: "whoami", description: "Who is calling", input: z.object({}),
     handler: async (_i, ctx) => { await ctx.notify(ctx.user!, { subject: "hi", text: "from dev" }); return { user: ctx.user, tenant: ctx.tenant, myKey: ctx.secrets.get("MY_KEY") ?? null }; } }),
@@ -49,7 +49,7 @@ export default defineTools([
   const port = await freePort();
   const child = spawn(process.execPath, [BIN, "dev", "--port", String(port), "--user-email", "ana@example.com"], {
     cwd: dir,
-    env: { ...process.env, BUILDEE_CONFIG_DIR: tmp },
+    env: { ...process.env, BUILDUO_CONFIG_DIR: tmp },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";
@@ -99,7 +99,7 @@ export default defineTools([
 });
 
 test("dev follows the project's Builduo-connected setting, off by default", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-connected-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "builduo-connected-"));
   try {
     assert.equal(projectIsConnected(dir), false);
     fs.writeFileSync(path.join(dir, ".dev.vars"), 'MY_KEY="x"\n');

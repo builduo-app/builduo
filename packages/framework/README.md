@@ -1,11 +1,11 @@
-# @buildee/framework
+# @builduo/framework
 
 Write MCP tools as plain `tool()` definitions and run them on Cloudflare Workers behind the
 Builduo gateway, which handles OAuth with Claude/ChatGPT and tells your tools who is calling.
 
 ```ts
 import { z } from "zod";
-import { defineTools, tool } from "@buildee/framework";
+import { defineTools, tool } from "@builduo/framework";
 
 export default defineTools([
   tool({
@@ -24,7 +24,7 @@ OpenAPI 3.1 document at `/openapi.json` (alias `/doc`), and errors use one envel
 `{ error, message, details? }`.
 The framework trusts only the signed `X-Builduo-*` headers the gateway adds. It does no token
 checking of its own: run it behind the gateway.
-Start a project with `npm create buildee-app@latest`; the project's `AGENTS.md` is the full guide
+Start a project with `npm create builduo-app@latest`; the project's `AGENTS.md` is the full guide
 (`ctx.user`, `ctx.db`, `ctx.secrets`, `ctx.notify`, `ctx.storage`, `ctx.ai`, `ctx.connections`, UI,
 modules).
 

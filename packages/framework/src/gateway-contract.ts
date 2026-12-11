@@ -2,8 +2,8 @@
  * The gateway contract: the identity headers a gateway signs and an app verifies, the HMAC they
  * use, platform-internal paths and job signatures.
  *
- * Shared by the gateways (which sign) and the framework (which verifies); @buildee/gateway and
- * @buildee/gateway-auth ship generated copies. It must stay dependency-free (no imports) so a
+ * Shared by the gateways (which sign) and the framework (which verifies); @builduo/gateway and
+ * @builduo/gateway-auth ship generated copies. It must stay dependency-free (no imports) so a
  * gateway can use it without the framework runtime. Web Crypto only (Workers, Node 20+).
  */
 

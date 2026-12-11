@@ -1,4 +1,4 @@
-import { ServiceError } from "@buildee/framework";
+import { ServiceError } from "@builduo/framework";
 
 /**
  * Minimal type for the Discord message object returned by the Execute Webhook API

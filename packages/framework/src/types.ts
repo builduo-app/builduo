@@ -78,7 +78,7 @@ export interface ServiceContext {
    */
   db: DrizzleClient;
   /**
-   * Secrets set for this app in the Builduo dashboard or with `buildee secrets set NAME`.
+   * Secrets set for this app in the Builduo dashboard or with `builduo secrets set NAME`.
    * Declare them in `defineTools([...], { secrets: { NAME: "what it is" } })`.
    */
   secrets: Secrets;

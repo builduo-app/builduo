@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * buildee: develop Buildee MCP servers locally and host them on Builduo.
+ * builduo: develop Builduo MCP servers locally and host them on Builduo.
  */
 import { builduoUrl, readCredentials, readLink } from "../src/config.mjs";
 import { CliError } from "../src/errors.mjs";
@@ -14,9 +14,9 @@ import { deploy } from "../src/deploy.mjs";
 import { selfHost } from "../src/self-host.mjs";
 import { keygen, revoke, users } from "../src/issuer.mjs";
 
-const HELP = `buildee: build MCP tools with Buildee and host them on Builduo
+const HELP = `builduo: build MCP tools with Builduo and host them on Builduo
 
-Usage: buildee <command> [options]
+Usage: builduo <command> [options]
 
   dev                 Run the app locally behind a stand-in gateway with a test user
                       --port 8787  --user-email you@example.com  --mcp-path /mcp
@@ -91,7 +91,7 @@ async function main() {
     case "whoami": {
       const url = builduoUrl(flags, readLink(cwd));
       const creds = readCredentials(url);
-      console.log(creds?.email ? `${creds.email} on ${url}` : `Not logged in to ${url}. Run \`buildee login\`.`);
+      console.log(creds?.email ? `${creds.email} on ${url}` : `Not logged in to ${url}. Run \`builduo login\`.`);
       return creds?.email ? 0 : 1;
     }
     case "link":
@@ -112,7 +112,7 @@ async function main() {
         await listSecrets(cwd, flags);
         return 0;
       }
-      throw new CliError(`Unknown: buildee secrets ${sub}. Use \`secrets set NAME\` or \`secrets list\`.`);
+      throw new CliError(`Unknown: builduo secrets ${sub}. Use \`secrets set NAME\` or \`secrets list\`.`);
     case "settings":
       await settings(cwd, flags);
       return 0;
@@ -126,7 +126,7 @@ async function main() {
       if (sub === "keygen") return await keygen(), 0;
       if (sub === "users") return users(cwd), 0;
       if (sub === "revoke") return revoke(cwd, arg), 0;
-      throw new CliError("Usage: buildee issuer users | revoke <email> | keygen");
+      throw new CliError("Usage: builduo issuer users | revoke <email> | keygen");
     default:
       throw new CliError(`Unknown command "${command}".\n\n${HELP}`);
   }

@@ -1,33 +1,33 @@
-# @buildee/issuer
+# @builduo/issuer
 
-Sign-in for a self-hosted Buildee app, with no identity-provider account: a small OAuth 2.1
+Sign-in for a self-hosted Builduo app, with no identity-provider account: a small OAuth 2.1
 authorization server and OpenID provider on Cloudflare Workers and D1. People sign in with a
 single-use email link. It issues ES256 JWT access tokens that
-[`@buildee/gateway`](../gateway) verifies like any other provider's: point the gateway's
+[`@builduo/gateway`](../gateway) verifies like any other provider's: point the gateway's
 `OIDC_ISSUER` at it and nothing else changes.
 
 ```
-MCP client ──OAuth──▶ @buildee/issuer ──email link──▶ the person's inbox
+MCP client ──OAuth──▶ @builduo/issuer ──email link──▶ the person's inbox
      │                      │
      │                 JWKS (public keys)
      │                      ▼
-     └──Bearer JWT──▶ @buildee/gateway ──signed X-Builduo-User-* headers──▶ Buildee app
+     └──Bearer JWT──▶ @builduo/gateway ──signed X-Builduo-User-* headers──▶ Builduo app
 ```
 
 It is deliberately narrow: one sign-in method, an allowlist, and the endpoints MCP clients and
-Buildee frontends need. Teams that need SSO, passwords, MFA policies or user-management screens
+Builduo frontends need. Teams that need SSO, passwords, MFA policies or user-management screens
 should use a full identity server (Keycloak, Zitadel, Okta, …) with the gateway instead.
 
 ## Set it up
 
 ```bash
-npx buildee self-host     # in your Buildee Workers project: writes the config, creates D1, deploys
+npx builduo self-host     # in your Builduo Workers project: writes the config, creates D1, deploys
 ```
 
 See `oss/docs/self-hosting.md` for the two layouts (one worker, or separate workers). By hand:
 copy `wrangler.example.jsonc`, create the database (`wrangler d1 create`), apply
 `migrations/` (`wrangler d1 migrations apply ISSUER_DB --remote`), set the key
-(`npx buildee issuer keygen | wrangler secret put ISSUER_SIGNING_KEY`) and deploy.
+(`npx builduo issuer keygen | wrangler secret put ISSUER_SIGNING_KEY`) and deploy.
 
 ## Endpoints
 
@@ -48,7 +48,7 @@ No implicit or password grant, client credentials, device flow, introspection or
 | Variable | |
 |---|---|
 | `ISSUER_URL` | required: the public URL, exactly as tokens carry it in `iss` (no trailing slash). Changing it signs everyone out |
-| `ISSUER_SIGNING_KEY` | required secret: private ES256 JWK (`npx buildee issuer keygen`) |
+| `ISSUER_SIGNING_KEY` | required secret: private ES256 JWK (`npx builduo issuer keygen`) |
 | `ISSUER_SIGNING_KEY_PREVIOUS` | optional secret: the previous key, published for verification only |
 | `RESOURCES` | required: comma-separated app URLs tokens may be issued for (each token's `aud`) |
 | `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` | who may sign in; one is required unless `OPEN_SIGN_UP=true` |
@@ -66,14 +66,14 @@ The issuer refuses to start (500 with the reason) without a key, resources or an
 `DEV_LOG_LINKS` on a public URL, or with no way to send mail.
 
 **Another mail provider:** build the worker with `createIssuerWorker({ sendMail })` from
-`@buildee/issuer/worker`; `sendMail` receives the recipient, subject, text, HTML and the link.
+`@builduo/issuer/worker`; `sendMail` receives the recipient, subject, text, HTML and the link.
 
 **Key rotation:** set the current key as `ISSUER_SIGNING_KEY_PREVIOUS`, a new one as
 `ISSUER_SIGNING_KEY`, and remove the previous one after an hour (the longest access-token life).
 
 **Same worker as the gateway:** route `isIssuerPath(pathname)` to the issuer and give the gateway
 `createGatewayWorker({ jwks: (env) => publicJwks(env) })`, so it never fetches its own JWKS.
-`buildee self-host --layout single` generates exactly this.
+`builduo self-host --layout single` generates exactly this.
 
 ## Tokens and people
 
@@ -82,7 +82,7 @@ The issuer refuses to start (500 with the reason) without a key, resources or an
 - Refresh tokens: opaque, rotated on every use, 30 days sliding. Presenting a spent one revokes
   the whole grant.
 - A person's id is `usr_` + 26 base32 characters, the same at every app this issuer serves.
-- `npx buildee issuer revoke <email>` blocks someone and deletes their sessions and refresh
+- `npx builduo issuer revoke <email>` blocks someone and deletes their sessions and refresh
   tokens. Access tokens already issued keep working until they expire; the gateway's
   `ALLOWED_EMAILS` is the instant cut-off.
 

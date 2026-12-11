@@ -1,4 +1,4 @@
-/** buildee logs: recent tool calls and errors, from Builduo's get_logs (redacted the same way). */
+/** builduo logs: recent tool calls and errors, from Builduo's get_logs (redacted the same way). */
 import { client } from "./api.mjs";
 import { builduoUrl } from "./config.mjs";
 import { requireLink } from "./project.mjs";

@@ -1,5 +1,5 @@
 /**
- * buildee deploy: ship this folder to Builduo.
+ * builduo deploy: ship this folder to Builduo.
  *
  * First deploy: picks the app's slug (its permanent URL, D9: never renamed) and creates the
  * project. Every deploy: checks that the worker builds here (`wrangler deploy --dry-run`, to fail
@@ -19,7 +19,7 @@ import { CliError } from "./errors.mjs";
 import { createTarGz } from "./tar.mjs";
 
 /** Never uploaded: dependencies, build output, local state, secrets. */
-const SKIPPED_DIRS = new Set(["node_modules", ".git", ".wrangler", "dist", ".buildee", ".buildee-ws", ".cache", ".npm", ".pnpm-store"]);
+const SKIPPED_DIRS = new Set(["node_modules", ".git", ".wrangler", "dist", ".builduo", ".buildee-ws", ".cache", ".npm", ".pnpm-store"]);
 const isEnvFile = (name) => !name.endsWith(".example") && [".env", ".dev.vars"].some((b) => name === b || name.startsWith(`${b}.`));
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
@@ -42,7 +42,7 @@ export function projectFiles(dir) {
 }
 
 function wranglerCommand(dir) {
-  if (process.env.BUILDEE_WRANGLER) return { cmd: process.execPath, args: [process.env.BUILDEE_WRANGLER] };
+  if (process.env.BUILDUO_WRANGLER) return { cmd: process.execPath, args: [process.env.BUILDUO_WRANGLER] };
   const local = path.join(dir, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
   if (fs.existsSync(local)) return { cmd: local, args: [] };
   return { cmd: process.platform === "win32" ? "npx.cmd" : "npx", args: ["--yes", "wrangler"] };
@@ -53,7 +53,7 @@ function wranglerCommand(dir) {
  * Only a check: Builduo builds the deployed worker itself from the files it checked.
  */
 function checkBuild(dir, log) {
-  const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "buildee-bundle-"));
+  const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "builduo-bundle-"));
   const { cmd, args } = wranglerCommand(dir);
   log("Checking that the worker builds…");
   const r = spawnSync(cmd, [...args, "deploy", "--dry-run", "--outdir", outdir], { cwd: dir, encoding: "utf8" });
@@ -96,7 +96,7 @@ function readPackage(dir) {
 /** First deploy: choose the permanent URL and create the project. */
 async function createProject(api, url, dir, flags, log) {
   const pkg = readPackage(dir);
-  const usesFramework = !!(pkg.dependencies?.["@buildee/framework"] || pkg.devDependencies?.["@buildee/framework"]);
+  const usesFramework = !!(pkg.dependencies?.["@builduo/framework"] || pkg.devDependencies?.["@builduo/framework"]);
   const kind = flags.byo ? "byo" : usesFramework ? "buildee" : "byo";
   const name = String(flags.name ?? pkg.name ?? path.basename(dir));
   let slug = flags.slug ? String(flags.slug) : "";
@@ -107,12 +107,12 @@ async function createProject(api, url, dir, flags, log) {
     slug = suggestion.slug;
     log(`  ${suggestion.appUrl}`);
     if (!process.stdin.isTTY && !flags.yes) {
-      throw new CliError(`Choose the URL: run \`buildee deploy --slug ${slug}\` (or another slug; it can't change later).`);
+      throw new CliError(`Choose the URL: run \`builduo deploy --slug ${slug}\` (or another slug; it can't change later).`);
     }
     const typed = await ask(`Press Enter to use it, or type another slug: `, slug);
     slug = typed.toLowerCase();
   }
-  if (kind === "byo") log(`No @buildee/framework dependency: deploying as a bring-your-own MCP server on ${flags["mcp-path"] ?? "/mcp"}.`);
+  if (kind === "byo") log(`No @builduo/framework dependency: deploying as a bring-your-own MCP server on ${flags["mcp-path"] ?? "/mcp"}.`);
   const project = await api.post("/projects", {
     name,
     slug,
@@ -127,7 +127,7 @@ async function createProject(api, url, dir, flags, log) {
 
 export async function deploy(dir, flags = {}, log = console.log) {
   if (!fs.existsSync(path.join(dir, "wrangler.jsonc")) && !fs.existsSync(path.join(dir, "wrangler.json"))) {
-    throw new CliError("No wrangler.jsonc here. Run buildee deploy in your project's folder.");
+    throw new CliError("No wrangler.jsonc here. Run builduo deploy in your project's folder.");
   }
   const files = projectFiles(dir);
   const conflicts = files.filter((f) => f.path.endsWith(".remote"));

@@ -55,7 +55,7 @@ export class McpServerAdapter {
     const services = this.services.filter((s) => callableBy(userFromContext(c), s));
     const createCtx = this.createContext;
     return () => {
-      const server = new McpServer({ name: "buildee-mcp", version: "1.0.0" });
+      const server = new McpServer({ name: "builduo-mcp", version: "1.0.0" });
 
       for (const service of services) {
         const mcp = service.exposure.mcp!;
@@ -127,7 +127,7 @@ export class McpServerAdapter {
                 ...(structured ? { structuredContent: result as Record<string, unknown> } : {}),
               };
             } catch (err) {
-              // Logged so the error shows in the app's logs (dashboard, get_logs, buildee logs)
+              // Logged so the error shows in the app's logs (dashboard, get_logs, builduo logs)
               console.error(`[tool ${mcp.name}]`, err);
               const message =
                 err instanceof Error ? err.message : "An unexpected error occurred";

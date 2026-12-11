@@ -4,7 +4,7 @@ import type { DrizzleClient } from "./database.js";
 /**
  * Neutral building blocks (D34): file storage and model calls as plain interfaces, so tool code
  * never touches Cloudflare bindings and can run elsewhere. These are the Cloudflare-hosted
- * implementations (R2, Workers AI); `@buildee/node` supplies its own (plan 4.6, platform.ts).
+ * implementations (R2, Workers AI); `@builduo/node` supplies its own (plan 4.6, platform.ts).
  */
 
 // ── ctx.storage ─────────────────────────────────────────────────────

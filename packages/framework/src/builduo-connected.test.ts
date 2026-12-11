@@ -131,7 +131,7 @@ describe("ctx.notify with the switch off", () => {
         return { id: "local-1", status: "sent" as const };
       },
     };
-    const res = await callTool(buildApp(), { ...BUILDUO_ENV, BUILDEE_PLATFORM: platform });
+    const res = await callTool(buildApp(), { ...BUILDUO_ENV, BUILDUO_PLATFORM: platform });
     expect(await res.text()).toContain("pong");
     expect(seen.notify).toBe("sent");
     expect(sent).toEqual([{ user: expect.objectContaining({ id: "ps_user" }), message: "hello" }]);

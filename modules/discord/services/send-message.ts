@@ -1,4 +1,4 @@
-import { tool } from "@buildee/framework";
+import { tool } from "@builduo/framework";
 import { z } from "zod";
 import { executeWebhook } from "../discord-client.js";
 

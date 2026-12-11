@@ -2,7 +2,7 @@
  * ctx.ai on Node (D34): any OpenAI-compatible API (OpenAI, Mistral, Groq, Together, OpenRouter,
  * Ollama, vLLM, LM Studio, …) or Anthropic's Claude. Same interface as the hosted Workers AI one.
  */
-import type { AiClient, AiMessage, GenerateOptions } from '@buildee/framework';
+import type { AiClient, AiMessage, GenerateOptions } from '@builduo/framework';
 
 export interface OpenAiCompatibleOptions {
 	provider: 'openai';

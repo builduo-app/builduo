@@ -1,4 +1,4 @@
-import { tool } from "@buildee/framework";
+import { tool } from "@builduo/framework";
 import { z } from "zod";
 import { createApi } from "../telegram-client.js";
 

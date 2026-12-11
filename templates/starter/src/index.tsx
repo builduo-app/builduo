@@ -8,7 +8,7 @@
  * To change application behaviour, edit src/app.config.ts instead.
  */
 
-import { AppBuilder } from "@buildee/framework";
+import { AppBuilder } from "@builduo/framework";
 import { renderer } from "./renderer";
 import appConfig from "./app.config.js";
 

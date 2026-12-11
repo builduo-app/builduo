@@ -1,7 +1,7 @@
 /**
  * Where the CLI keeps state:
- * - credentials, per Builduo URL: ~/.config/buildee/credentials.json (mode 600), or $BUILDEE_CONFIG_DIR
- * - the project link: .buildee/project.json in the project (gitignored)
+ * - credentials, per Builduo URL: ~/.config/builduo/credentials.json (mode 600), or $BUILDUO_CONFIG_DIR
+ * - the project link: .builduo/project.json in the project (gitignored)
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -10,7 +10,7 @@ import path from "node:path";
 export const DEFAULT_URL = "https://app.builduo.com";
 
 export function configDir() {
-  return process.env.BUILDEE_CONFIG_DIR || path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "buildee");
+  return process.env.BUILDUO_CONFIG_DIR || path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "builduo");
 }
 
 function credentialsPath() {
@@ -64,7 +64,7 @@ export function deleteCredentials(url) {
 // ── Project link ────────────────────────────────────────────────────
 
 export function linkPath(dir) {
-  return path.join(dir, ".buildee", "project.json");
+  return path.join(dir, ".builduo", "project.json");
 }
 
 export function readLink(dir) {

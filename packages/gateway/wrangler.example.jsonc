@@ -1,14 +1,14 @@
-// The Buildee gateway in front of one Buildee app. Copy to wrangler.jsonc and fill in the
+// The Builduo gateway in front of one Builduo app. Copy to wrangler.jsonc and fill in the
 // placeholders; nothing here is a real account, domain or key.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "my-tools-gateway",
-  "main": "node_modules/@buildee/gateway/dist/worker.js",
+  "main": "node_modules/@builduo/gateway/dist/worker.js",
   "compatibility_date": "2025-08-03",
   // Where clients reach the app (the gateway serves this hostname)
   "routes": [{ "pattern": "tools.example.com", "custom_domain": true }],
   // The app's worker, deployed separately with `wrangler deploy` in the app's directory.
-  // To run the app elsewhere (e.g. @buildee/node), remove this and set UPSTREAM_URL.
+  // To run the app elsewhere (e.g. @builduo/node), remove this and set UPSTREAM_URL.
   "services": [{ "binding": "APP", "service": "my-tools" }],
   "vars": {
     "OIDC_ISSUER": "https://your-tenant.example-idp.com/",

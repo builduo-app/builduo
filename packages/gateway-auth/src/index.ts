@@ -5,7 +5,7 @@
  * `X-Builduo-User-*` headers signed with your app's secret (BUILDUO_GATEWAY_SECRET, set by
  * Builduo on deploy). Check the signature before trusting them:
  *
- *   import { verifyBuilduoRequest } from "@buildee/gateway-auth";
+ *   import { verifyBuilduoRequest } from "@builduo/gateway-auth";
  *
  *   export default {
  *     async fetch(request, env) {

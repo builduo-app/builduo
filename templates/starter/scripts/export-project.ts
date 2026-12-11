@@ -390,7 +390,7 @@ function main() {
   const cloudflare = readWranglerConfig();
 
   const result = {
-    name: "my-buildee-app",
+    name: "my-builduo-app",
     generatedAt: new Date().toISOString(),
     features: readFeatures(),
     modules,

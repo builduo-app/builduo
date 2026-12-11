@@ -155,7 +155,7 @@ export class MissingDatabaseError extends Error {
  * Platform settings Builduo manages. They aren't secrets a tool should read: the framework uses
  * them for ctx.db, ctx.notify, ctx.oomol and the gateway check.
  */
-const RESERVED_ENV = /^(BUILDUO_|JWKS_|API_TOKEN_|OPEN_CONNECTOR_)|^(DATABASE_URL|WORKER_NAME|BUILDEE_PLATFORM)$/;
+const RESERVED_ENV = /^(BUILDUO_|JWKS_|API_TOKEN_|OPEN_CONNECTOR_)|^(DATABASE_URL|WORKER_NAME|BUILDUO_PLATFORM)$/;
 
 export function createSecrets(env: Record<string, unknown>): Secrets {
   const get = (name: string): string | undefined => {
@@ -172,7 +172,7 @@ export function createSecrets(env: Record<string, unknown>): Secrets {
       if (value === undefined) {
         throw new Error(
           `The secret ${name} isn't set. Set it in the Builduo dashboard (project → Settings → Secrets) ` +
-            `or run \`buildee secrets set ${name}\`; locally, put it in .dev.vars.`,
+            `or run \`builduo secrets set ${name}\`; locally, put it in .dev.vars.`,
         );
       }
       return value;

@@ -117,7 +117,7 @@ describe("tool() and defineTools()", () => {
     const missing = await rpc("tools/call", { name: "charge", arguments: {} });
     spy.mockRestore();
     expect(missing.isError).toBe(true);
-    expect(missing.content[0].text).toMatch(/STRIPE_KEY isn't set.*buildee secrets set STRIPE_KEY/);
+    expect(missing.content[0].text).toMatch(/STRIPE_KEY isn't set.*builduo secrets set STRIPE_KEY/);
   });
 
   it("builds one `tools` module with secrets declared for Builduo's checks", () => {
