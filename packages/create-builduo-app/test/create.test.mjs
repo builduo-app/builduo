@@ -61,8 +61,14 @@ test("refuses a non-empty directory and an unknown template", () => {
 
 test("the template's AGENTS.md is the project guide Builduo serves", () => {
   const template = fs.readFileSync(path.join(here, "..", "templates", "invoice-tracker", "AGENTS.md"), "utf8");
-  assert.equal(template, fs.readFileSync(path.join(REPO, "boilerplate", "AGENTS.md"), "utf8"));
-  assert.equal(template, fs.readFileSync(path.join(REPO, "builduo", "stub", "boilerplate", "AGENTS.md"), "utf8"));
+  // The monorepo has the starter and Builduo's stub; the public repo has the starter as templates/starter
+  const guides = [
+    path.join(REPO, "boilerplate", "AGENTS.md"),
+    path.join(REPO, "builduo", "stub", "boilerplate", "AGENTS.md"),
+    path.join(V2, "templates", "starter", "AGENTS.md"),
+  ].filter((f) => fs.existsSync(f));
+  assert.ok(guides.length > 0, "no starter AGENTS.md found");
+  for (const f of guides) assert.equal(template, fs.readFileSync(f, "utf8"), f);
 });
 
 test("the template and guide use ctx building blocks, never raw Cloudflare bindings (D34)", () => {

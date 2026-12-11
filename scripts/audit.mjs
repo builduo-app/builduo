@@ -27,7 +27,7 @@ const V2 = (() => {
 })();
 
 /** The packages the public repository publishes. */
-export const PUBLIC_PACKAGES = ["framework", "gateway-auth", "gateway", "cli", "create-buildee-app", "node"];
+export const PUBLIC_PACKAGES = ["framework", "gateway-auth", "gateway", "cli", "create-buildee-app", "node", "issuer"];
 
 // ── Licenses ──────────────────────────────────────────────────────
 
