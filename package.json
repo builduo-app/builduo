@@ -1,0 +1,30 @@
+{
+  "name": "builduo-repo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.17.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter './packages/*' --if-present run build",
+    "typecheck": "pnpm -r --filter './packages/*' --if-present run typecheck",
+    "test": "pnpm -r --filter './packages/*' --if-present run test && node --test scripts/audit.test.mjs",
+    "audit:licenses": "node scripts/audit.mjs licenses",
+    "audit:env": "node scripts/audit.mjs env .",
+    "check:packed": "bash scripts/check-packed-install.sh",
+    "changeset": "changeset",
+    "version": "changeset version",
+    "release": "pnpm run build && changeset publish"
+  },
+  "devDependencies": {
+    "@builduo/framework": "workspace:*",
+    "@changesets/cli": "^2.29.0",
+    "@cloudflare/workers-types": "^4.20260424.1",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.12.23",
+    "postgres": "^3.4.9",
+    "typescript": "^5.8.0",
+    "zod": "^4.3.6"
+  }
+}

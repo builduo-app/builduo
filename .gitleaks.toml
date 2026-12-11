@@ -1,0 +1,12 @@
+# gitleaks configuration for this repository: the default rules, minus the made-up values tests use
+# to check that secrets are handled (never real keys). Allow a value here only if it is fake.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake secrets in tests"
+regexTarget = "match"
+regexes = [
+  '''sk_test_supersecret''',   # packages/cli/test: secrets set reads from stdin and never prints it
+  '''Zq81kLmT0pXy2RvW94hJ''',  # scripts/audit.test.mjs: the env audit refuses a real-looking value
+]
