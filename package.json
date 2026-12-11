@@ -14,7 +14,7 @@
     "audit:env": "node scripts/audit.mjs env .",
     "check:packed": "bash scripts/check-packed-install.sh",
     "changeset": "changeset",
-    "version": "changeset version",
+    "version": "node scripts/version.mjs",
     "release": "pnpm run build && changeset publish"
   },
   "devDependencies": {
