@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "OAuth gateway for MCP servers: verifies tokens from any OpenID Connect provider and signs who is calling for a Builduo app",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/builduo-app/builduo.git",
+    "directory": "packages/gateway"
+  },
+  "homepage": "https://github.com/builduo-app/builduo/tree/main/packages/gateway#readme",
+  "bugs": "https://github.com/builduo-app/builduo/issues",
   "keywords": ["mcp", "oauth", "oidc", "gateway", "cloudflare-workers"],
   "type": "module",
   "main": "./src/index.ts",

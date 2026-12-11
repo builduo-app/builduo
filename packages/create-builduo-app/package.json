@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "Create a Builduo MCP server project: npm create builduo-app@latest",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/builduo-app/builduo.git",
+    "directory": "packages/create-builduo-app"
+  },
+  "homepage": "https://github.com/builduo-app/builduo/tree/main/packages/create-builduo-app#readme",
+  "bugs": "https://github.com/builduo-app/builduo/issues",
   "keywords": ["mcp", "builduo", "create"],
   "type": "module",
   "bin": {

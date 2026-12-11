@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "A small OAuth 2.1 / OpenID provider for self-hosted Builduo apps: email-link sign-in on Cloudflare Workers and D1",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/builduo-app/builduo.git",
+    "directory": "packages/issuer"
+  },
+  "homepage": "https://github.com/builduo-app/builduo/tree/main/packages/issuer#readme",
+  "bugs": "https://github.com/builduo-app/builduo/issues",
   "keywords": ["mcp", "oauth", "oidc", "issuer", "cloudflare-workers", "d1"],
   "type": "module",
   "main": "./src/index.ts",

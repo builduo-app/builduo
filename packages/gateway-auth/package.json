@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "Verify the Builduo gateway's signed identity headers in any TypeScript MCP server",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/builduo-app/builduo.git",
+    "directory": "packages/gateway-auth"
+  },
+  "homepage": "https://github.com/builduo-app/builduo/tree/main/packages/gateway-auth#readme",
+  "bugs": "https://github.com/builduo-app/builduo/issues",
   "keywords": [
     "mcp",
     "builduo",

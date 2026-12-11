@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "Run a Builduo app on Node: Postgres or a local PGlite database, disk or S3 storage, any model provider",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/builduo-app/builduo.git",
+    "directory": "packages/node"
+  },
+  "homepage": "https://github.com/builduo-app/builduo/tree/main/packages/node#readme",
+  "bugs": "https://github.com/builduo-app/builduo/issues",
   "keywords": ["mcp", "node", "self-host", "postgres", "pglite", "s3"],
   "type": "module",
   "main": "./src/index.ts",

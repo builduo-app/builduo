@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "Builduo: write MCP tools as tool() definitions and run them on Cloudflare Workers or Node, behind an OAuth gateway",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/builduo-app/builduo.git",
+    "directory": "packages/framework"
+  },
+  "homepage": "https://github.com/builduo-app/builduo/tree/main/packages/framework#readme",
+  "bugs": "https://github.com/builduo-app/builduo/issues",
   "keywords": [
     "mcp",
     "model-context-protocol",
