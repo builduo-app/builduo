@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pushSchema } from 'drizzle-kit/api';
+import { sql } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import gatewayWorker, { clearDiscoveryCache, type GatewayEnv } from '../../gateway/src/worker.js';
 import { clearJwksCache } from '../../gateway/src/jwks.js';
@@ -55,8 +56,10 @@ for (const [label, url] of databases) {
 				},
 			});
 			const db = app.database!.db as unknown as PgDatabase<any>;
-			if (label === 'Postgres') await db.execute('DROP TABLE IF EXISTS invoices' as never).catch(() => {});
-			const push = await pushSchema(invoiceSchema, db);
+			if (label === 'Postgres') await db.execute(sql`DROP TABLE IF EXISTS invoices`);
+			// drizzle-kit's pushSchema reads `.rows` (PGlite and node-postgres); postgres-js returns the rows
+			const forPush = { execute: async (q: never) => { const r: any = await db.execute(q); return Array.isArray(r) ? { rows: r } : r; } };
+			const push = await pushSchema(invoiceSchema, forPush as unknown as PgDatabase<any>);
 			await push.apply();
 		}, 60_000);
 

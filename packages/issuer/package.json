@@ -37,7 +37,7 @@
     "prepack": "rm -rf dist && tsc -p tsconfig.build.json"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "devDependencies": {
     "@builduo/framework": "workspace:*",
