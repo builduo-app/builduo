@@ -14,10 +14,10 @@ TSC_BIN="$V2/packages/framework/node_modules/.bin"
 mkdir -p "$PACKS"
 
 echo "==> Packing into $PACKS"
-for p in framework gateway-auth gateway node cli create-buildee-app; do
+for p in framework gateway-auth gateway node issuer cli create-buildee-app; do
   (cd "$V2/packages/$p" && PATH="$TSC_BIN:$PATH" pnpm pack --pack-destination "$PACKS" >/dev/null)
 done
-rm -rf "$V2/packages/framework/dist" "$V2/packages/gateway-auth/dist" "$V2/packages/gateway/dist" "$V2/packages/node/dist"
+rm -rf "$V2/packages/framework/dist" "$V2/packages/gateway-auth/dist" "$V2/packages/gateway/dist" "$V2/packages/node/dist" "$V2/packages/issuer/dist"
 ls "$PACKS"
 
 echo "==> Creating a project from the packed create-buildee-app"
@@ -68,17 +68,20 @@ for t in add_invoice list_invoices list_overdue mark_paid; do
 done
 echo "OK: packed install type-checks and serves add_invoice, list_invoices, list_overdue, mark_paid ($WORK)"
 
-echo "==> The packed @buildee/gateway and @buildee/node load from their published entry points"
+echo "==> The packed @buildee/gateway, @buildee/node and @buildee/issuer load from their published entry points"
 mkdir -p "$WORK/selfhost"
 (cd "$WORK/selfhost" && npm init -y >/dev/null && npm install --no-audit --no-fund --loglevel=error \
-  "$(ls "$PACKS"/buildee-gateway-0*.tgz)" "$(ls "$PACKS"/buildee-node-*.tgz)" "$(ls "$PACKS"/buildee-framework-*.tgz)" \
+  "$(ls "$PACKS"/buildee-gateway-0*.tgz)" "$(ls "$PACKS"/buildee-node-*.tgz)" "$(ls "$PACKS"/buildee-framework-*.tgz)" "$(ls "$PACKS"/buildee-issuer-*.tgz)" \
   && node --input-type=module -e '
 import { gatewayWorker, createGateway } from "@buildee/gateway";
 import { createNodeApp, createDiskStorage } from "@buildee/node";
+import { createIssuer, generateSigningKey } from "@buildee/issuer";
+import { createIssuerWorker } from "@buildee/issuer/worker";
 if (typeof gatewayWorker.fetch !== "function" || typeof createGateway !== "function") throw new Error("gateway exports");
 if (typeof createNodeApp !== "function" || typeof createDiskStorage !== "function") throw new Error("node exports");
+if (typeof createIssuer !== "function" || typeof generateSigningKey !== "function" || typeof createIssuerWorker !== "function") throw new Error("issuer exports");
 const res = await gatewayWorker.fetch(new Request("https://x.test/mcp"), {});
 if (res.status !== 500) throw new Error("an unconfigured gateway should say so");
-console.log("gateway and node load");
+console.log("gateway, node and issuer load");
 ')
-echo "OK: packed @buildee/gateway and @buildee/node load"
+echo "OK: packed @buildee/gateway, @buildee/node and @buildee/issuer load"
