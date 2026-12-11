@@ -71,7 +71,7 @@ echo "OK: packed install type-checks and serves add_invoice, list_invoices, list
 echo "==> The packed @builduo/gateway, @builduo/node and @builduo/issuer load from their published entry points"
 mkdir -p "$WORK/selfhost"
 (cd "$WORK/selfhost" && npm init -y >/dev/null && npm install --no-audit --no-fund --loglevel=error \
-  "$(ls "$PACKS"/builduo-gateway-0*.tgz)" "$(ls "$PACKS"/builduo-node-*.tgz)" "$(ls "$PACKS"/builduo-framework-*.tgz)" "$(ls "$PACKS"/builduo-issuer-*.tgz)" \
+  "$(ls "$PACKS"/builduo-gateway-[0-9]*.tgz)" "$(ls "$PACKS"/builduo-node-*.tgz)" "$(ls "$PACKS"/builduo-framework-*.tgz)" "$(ls "$PACKS"/builduo-issuer-*.tgz)" \
   && node --input-type=module -e '
 import { gatewayWorker, createGateway } from "@builduo/gateway";
 import { createNodeApp, createDiskStorage } from "@builduo/node";

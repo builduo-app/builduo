@@ -3,9 +3,20 @@
   "changelog": "@changesets/cli/changelog",
   "commit": false,
   "fixed": [],
-  "linked": [["@builduo/framework", "@builduo/gateway-auth", "@builduo/gateway", "@builduo/node", "@builduo/issuer"]],
+  "linked": [
+    [
+      "@builduo/framework",
+      "@builduo/gateway-auth",
+      "@builduo/gateway",
+      "@builduo/node",
+      "@builduo/issuer"
+    ]
+  ],
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": []
+  "ignore": [],
+  "___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH": {
+    "onlyUpdatePeerDependentsWhenOutOfRange": true
+  }
 }
