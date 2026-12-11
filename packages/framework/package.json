@@ -1,6 +1,6 @@
 {
   "name": "@builduo/framework",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Builduo: write MCP tools as tool() definitions and run them on Cloudflare Workers or Node, behind an OAuth gateway",
   "license": "Apache-2.0",
   "repository": {
