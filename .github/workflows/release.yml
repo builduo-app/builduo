@@ -1,6 +1,8 @@
 # Versioned releases with changelogs (changesets). Every release first runs the full CI,
 # including the invoice template on @builduo/node, so the exit path can't silently break.
-# Publishing needs an NPM_TOKEN repository secret (an npm automation token a maintainer creates).
+# Publishing uses npm trusted publishing (OIDC): each package on npmjs.com trusts this repository's
+# release.yml, so there is no npm token; provenance is attached automatically. A new package's first
+# publish is the exception (npm sets up trust on existing packages): a maintainer publishes it once.
 name: Release
 
 on:
@@ -27,7 +29,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       - uses: changesets/action@v1
         with:
@@ -37,8 +38,3 @@ jobs:
           commit: "chore: version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          # setup-node's registry-url points npm at its own .npmrc, which reads NODE_AUTH_TOKEN; without
-          # it npm publishes anonymously and the registry answers 404
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "true"
