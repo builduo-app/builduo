@@ -170,7 +170,8 @@ describe('ctx.vectors', () => {
 		} finally {
 			await database.close();
 		}
-	});
+		// Starting PGlite with pgvector takes seconds on a loaded CI runner (5.5s seen), under 1s here
+	}, 30_000);
 });
 
 describe('the runtime', () => {
