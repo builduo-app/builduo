@@ -10,14 +10,14 @@
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@builduo/framework": "^0.2.0",
+    "@builduo/framework": "^0.3.0",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.12.23",
     "postgres": "^3.4.9",
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@builduo/cli": "^0.1.0",
+    "@builduo/cli": "^0.2.0",
     "@builduo/node": "^0.2.0",
     "@cloudflare/workers-types": ">=4.20260424.1",
     "dotenv": "^16.5.0",
