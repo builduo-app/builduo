@@ -1,6 +1,6 @@
 {
   "name": "create-builduo-app",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Create a Builduo MCP server project: npm create builduo-app@latest",
   "license": "Apache-2.0",
   "repository": {
