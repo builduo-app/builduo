@@ -16,7 +16,10 @@ Or host it on your own Cloudflare account, with sign-in by email link and no ide
 npx builduo self-host  # asks a few questions, then sets up the gateway and sign-in and deploys
 ```
 
-The tools need a Postgres `DATABASE_URL` there too (`npx wrangler secret put DATABASE_URL`).
+The tools need a Postgres `DATABASE_URL` there too (`npx wrangler secret put DATABASE_URL`), and
+new migrations are applied with `npx drizzle-kit migrate`. Re-run `npx builduo self-host` to deploy
+again; `builduo deploy`, `pull`, `secrets` and `logs` are for apps hosted on Builduo. Coding agents
+find the details in `AGENTS.md` ("Self-hosted apps").
 
 - Tools: `src/tools.ts`. Tables: `src/db/schema.ts`.
 - Local database: put a Postgres `DATABASE_URL` in `.dev.vars` (see `.dev.vars.example`). On

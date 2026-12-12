@@ -398,6 +398,28 @@ Cron and queue runs have no `ctx.user`.
 - Each app gets a permanent URL `https://<slug>.<apps domain>`; people add `<url>/mcp` to their
   client ("Add to Claude" links and `claude mcp add` lines are in the dashboard and CLI output).
 
+## Self-hosted apps
+
+The project is self-hosted when it has a `builduo.self-host.json` file: it runs on the owner's own
+Cloudflare account, with no Builduo behind it. The app code is the same; what's around it changes.
+
+- `npx builduo self-host` set it up and deploys it: the gateway and sign-in (`@builduo/gateway`,
+  and `@builduo/issuer` with email-link sign-in or the owner's own OpenID provider) in front of the
+  app. Re-run it to deploy again; it reuses the recorded answers and sets only missing secrets.
+  `npx builduo self-host --check` verifies the deployment. Never edit `builduo.self-host.json` or
+  the generated `src/worker.ts` by hand; `src/index.ts` stays the app's entry.
+- The gateway still signs people in and fills `ctx.user`, so the rules above hold: no accounts,
+  login pages, roles or permissions in the app. Who may sign in is set by `builduo self-host`
+  (`--allowed-emails`, `--allowed-domains`); `npx builduo issuer users` lists people and
+  `npx builduo issuer revoke <email>` blocks one.
+- Not available: `builduo deploy`, `pull` and `logs`; `ctx.notify` (it throws); `ctx.connections`
+  and integrations; the dashboard, including its Connect tab for frontends.
+- Secrets: `npx wrangler secret put NAME`, not `builduo secrets set`. Logs: `npx wrangler tail`.
+- Database: nothing creates it or applies migrations for you. Set `DATABASE_URL` (any Postgres)
+  with `npx wrangler secret put DATABASE_URL`, and apply new migrations with
+  `npx drizzle-kit migrate` (with `DATABASE_URL` in `.dev.vars` or the environment) before deploying.
+- Full guide: https://github.com/builduo-app/builduo/blob/main/docs/self-hosting.md
+
 ## Working on the project
 
 ```bash
@@ -409,6 +431,9 @@ builduo secrets set NAME # set a secret (prompted, never echoed)
 builduo logs             # recent tool calls and errors
 npm test                 # the project's tests (test/*.test.ts)
 ```
+
+`deploy`, `pull`, `secrets` and `logs` talk to Builduo: a self-hosted project uses the commands in
+"Self-hosted apps" instead.
 
 ## Tests
 

@@ -8,14 +8,13 @@ npm create builduo-app@latest my-tools && cd my-tools
 npx builduo dev          # local server + gateway stand-in with a test user; ctx.notify is printed
 npx builduo login        # browser sign-in to Builduo (OAuth + PKCE)
 npx builduo link <id>    # connect this folder to a project made from Claude and download its code
+npx builduo deploy       # ship this folder to Builduo; the first deploy picks the app's permanent URL
 npx builduo pull         # get the latest revision (conflicts saved as <file>.remote, never merged)
 npx builduo secrets set STRIPE_KEY   # prompted, never echoed
 npx builduo logs --follow
 ```
 
-`builduo deploy` is coming: it needs Builduo's deploy-from-bundle.
-
-Self-hosting, no Builduo (see `oss/docs/self-hosting.md`):
+Self-hosting, no Builduo (see [docs/self-hosting.md](https://github.com/builduo-app/builduo/blob/main/docs/self-hosting.md)):
 
 ```bash
 npx builduo self-host                 # gateway + sign-in in front of this Workers app, then deploy
