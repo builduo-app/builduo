@@ -17,7 +17,7 @@
  * the env under `BUILDUO_PLATFORM`; the framework uses them instead of Cloudflare bindings.
  */
 import type { AiClient, Storage, Vectors } from "./building-blocks.js";
-import type { DrizzleClient } from "./database.js";
+import type { DrizzleClient, PostgresClient } from "./database.js";
 import type { Notify } from "./notify.js";
 import type { ConnectionsBackend } from "./connections.js";
 
@@ -45,7 +45,7 @@ export interface BuilduoPlatform {
   storage?: Storage;
   ai?: AiClient;
   /** Vector search over `getDb` (ctx.db's getter), in `namespace` by default. */
-  vectors?: (getDb: () => DrizzleClient, namespace: string) => Vectors;
+  vectors?: (getDb: () => PostgresClient, namespace: string) => Vectors;
   /** Deliver a job to the app's queue handler `queueName`. */
   enqueue?: (queueName: string, payload: unknown) => Promise<void>;
   /** ctx.notify when the app isn't connected to Builduo. */

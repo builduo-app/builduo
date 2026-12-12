@@ -13,7 +13,8 @@ npm create builduo-app@latest my-tools && cd my-tools
 npx builduo self-host
 ```
 
-It asks two questions, explains each, and has a flag for every answer:
+It asks a few questions, explains each, and has a flag for every answer. The first two pick
+where sign-in runs:
 
 | | `--auth issuer` (built-in sign-in) | `--auth oidc` (your own provider) |
 |---|---|---|
@@ -27,12 +28,43 @@ points `main` in `wrangler.jsonc` at it. `src/index.ts` is never edited.
 **separate** keeps the signing key and the user table out of app code, survives a bad app
 deploy, and can serve several apps; it writes `gateway/wrangler.jsonc` and `issuer/wrangler.jsonc`.
 
-Then it shows the steps (create the D1 database, apply migrations, set the secrets, deploy),
-asks once, and runs them. For CI:
+**The app's database.** When the project has a Drizzle schema (`src/db/schema.ts`), it asks
+where the data lives (`--database postgres|none`) and how the worker reaches it:
+
+| `--db-connection` | |
+|---|---|
+| `hyperdrive` (recommended) | a Cloudflare Hyperdrive config in front of the database, bound as `HYPERDRIVE`: pooled connections, faster queries from Workers |
+| `direct` | the connection string as the worker's `DATABASE_URL` secret |
+
+Any Postgres works: Neon (free tier, neon.com), Supabase, RDS or your own server; pgvector is
+needed for `ctx.vectors`. Paste the connection string when asked (it isn't echoed), or set
+`BUILDUO_DATABASE_URL` in the environment: it's never a flag, so it stays out of shell history. It
+is stored in Cloudflare only (in the Hyperdrive config or the secret), never in the project. With
+it the command applies the migrations in `drizzle/` (`drizzle-kit migrate`), generating the first
+one if there are none.
+
+**Or Cloudflare D1.** An app can keep its data in D1 (SQLite) instead, with no connection string
+and nothing outside Cloudflare. That's decided when the app is created, because the schema is
+written for it:
 
 ```bash
-npx builduo self-host --layout single --auth issuer --allowed-domains acme.com \
-  --mail-from sign-in@acme.com --yes
+npm create builduo-app@latest my-tools -- --database d1
+```
+
+The schema uses `sqliteTable`, the migrations in `drizzle/` are committed, `builduo dev` applies
+them to a local D1, and `builduo self-host` creates the D1 database, binds it as `DB` and applies
+them (no database question: the schema decides). The trade-offs: no `ctx.vectors` (it needs
+pgvector), no interactive transactions (`ctx.db.batch` instead), D1's size limit per database, and
+Builduo can't host the app (`builduo deploy` refuses it). Moving it to Postgres later means
+rewriting the schema with `pgTable` and moving the data.
+
+Then it shows the steps (create the D1 database for sign-in and the app's database or Hyperdrive config, apply
+migrations, set the secrets, deploy), asks once, and runs them. For CI:
+
+```bash
+BUILDUO_DATABASE_URL="$DATABASE_URL" npx builduo self-host --layout single --auth issuer \
+  --allowed-domains acme.com --mail-from sign-in@acme.com \
+  --database postgres --db-connection hyperdrive --yes
 ```
 
 - **Who may sign in:** `--allowed-domains` and/or `--allowed-emails`, or `--open-sign-up` for
@@ -43,7 +75,12 @@ npx builduo self-host --layout single --auth issuer --allowed-domains acme.com \
   `--issuer-url` (separate) it is a `workers.dev` address; a custom domain you control is safer.
   Re-runs refuse to change it, or the layout, without `--force`.
 - **Re-running** proposes the recorded answers (`builduo.self-host.json`, no secrets), creates
-  nothing new and sets only missing secrets. `npx builduo self-host --check` verifies the deployment.
+  nothing new and sets only missing secrets. Give it the connection string again (asked, or
+  `BUILDUO_DATABASE_URL`) to apply new migrations before the deploy; press Enter to skip.
+  `npx builduo self-host --check` verifies the deployment, the Hyperdrive config and binding included.
+- **Locally with Hyperdrive:** `builduo dev` stands in the `DATABASE_URL` from `.dev.vars` for the
+  `HYPERDRIVE` binding. To point Hyperdrive at another database later:
+  `npx wrangler hyperdrive update <id> --connection-string=…` (the id is in `builduo.self-host.json`).
 - **People:** `npx builduo issuer users` lists who signed in; `npx builduo issuer revoke <email>`
   blocks someone and ends their sessions. Access tokens already issued work until they expire (an
   hour at most); for an instant cut-off also remove them from `ALLOWED_EMAILS`/`ALLOWED_EMAIL_DOMAINS`.

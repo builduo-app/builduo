@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The worker's name.
+  "name": "invoice-tracker",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-08-03",
+  "compatibility_flags": ["nodejs_compat_v2"],
+  // ctx.db. `builduo self-host` creates the database and puts its id here
+  "d1_databases": [{ "binding": "DB", "database_name": "invoice-tracker", "database_id": "local", "migrations_dir": "drizzle" }]
+}

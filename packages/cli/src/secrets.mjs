@@ -2,11 +2,11 @@
  * builduo secrets set NAME / builduo secrets list (D18). The value comes from a hidden prompt or
  * stdin, never the command line (shell history) and is never printed.
  */
-import readline from "node:readline";
 import { client } from "./api.mjs";
 import { builduoUrl } from "./config.mjs";
 import { CliError } from "./errors.mjs";
 import { requireLink } from "./project.mjs";
+import { promptHidden } from "./prompt.mjs";
 
 function projectIdOf(dir, flags) {
   return flags.project ?? requireLink(dir).projectId;
@@ -16,21 +16,6 @@ async function readStdin() {
   const chunks = [];
   for await (const c of process.stdin) chunks.push(c);
   return Buffer.concat(chunks).toString("utf8").replace(/\r?\n$/, "");
-}
-
-function promptHidden(question) {
-  return new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    const write = rl._writeToOutput?.bind(rl);
-    rl._writeToOutput = (s) => {
-      if (s.startsWith(question)) write?.(question);
-    };
-    rl.question(question, (answer) => {
-      rl.close();
-      process.stdout.write("\n");
-      resolve(answer);
-    });
-  });
 }
 
 export async function setSecret(dir, name, flags = {}, log = console.log) {

@@ -16,8 +16,9 @@ Or host it on your own Cloudflare account, with sign-in by email link and no ide
 npx builduo self-host  # asks a few questions, then sets up the gateway and sign-in and deploys
 ```
 
-The tools need a Postgres `DATABASE_URL` there too (`npx wrangler secret put DATABASE_URL`), and
-new migrations are applied with `npx drizzle-kit migrate`. Re-run `npx builduo self-host` to deploy
+It also asks for the app's Postgres database (Neon's free tier works), puts Cloudflare Hyperdrive
+in front of it and applies the migrations. (A project made with `--database d1` keeps its data in
+Cloudflare D1 instead: no question, and `builduo deploy` doesn't apply to it.) Re-run `npx builduo self-host` to deploy
 again; `builduo deploy`, `pull`, `secrets` and `logs` are for apps hosted on Builduo. Coding agents
 find the details in `AGENTS.md` ("Self-hosted apps").
 

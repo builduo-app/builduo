@@ -17,7 +17,7 @@ npx builduo logs --follow
 Self-hosting, no Builduo (see [docs/self-hosting.md](https://github.com/builduo-app/builduo/blob/main/docs/self-hosting.md)):
 
 ```bash
-npx builduo self-host                 # gateway + sign-in in front of this Workers app, then deploy
+npx builduo self-host                 # gateway + sign-in (+ the app's Postgres) for this Workers app, then deploy
 npx builduo self-host --check         # verify the deployment against builduo.self-host.json
 npx builduo issuer users              # who has signed in
 npx builduo issuer revoke ada@acme.com

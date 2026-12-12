@@ -11,7 +11,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { projectIsConnected } from "../src/dev.mjs";
+import { hyperdriveLocalEnv, projectIsConnected } from "../src/dev.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const V2 = path.resolve(here, "..", "..", "..");
@@ -110,5 +110,53 @@ test("dev follows the project's Builduo-connected setting, off by default", () =
     assert.equal(projectIsConnected(dir), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a Hyperdrive binding gets the project's local DATABASE_URL as its stand-in, or a placeholder", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "builduo-dev-hd-"));
+  fs.writeFileSync(path.join(dir, "wrangler.jsonc"), '{\n  // comment\n  "name": "x",\n  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "abc" }],\n}\n');
+  assert.deepEqual(hyperdriveLocalEnv(dir), { env: { CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: "postgres://localhost:5432/postgres" }, missing: true });
+  fs.writeFileSync(path.join(dir, ".dev.vars"), 'DATABASE_URL="postgres://me@localhost/app"\n');
+  assert.deepEqual(hyperdriveLocalEnv(dir), { env: { CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: "postgres://me@localhost/app" }, missing: false });
+  fs.writeFileSync(path.join(dir, "wrangler.jsonc"), '{ "name": "x" }');
+  assert.deepEqual(hyperdriveLocalEnv(dir), { env: {}, missing: false });
+});
+
+test("an app on D1: dev applies drizzle/ to a local D1 database and the tools store rows in it", { skip: !hasWrangler && "wrangler not installed", timeout: 120_000 }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "builduo-dev-d1-"));
+  assert.equal(spawnSync(process.execPath, [CREATE, "app", "--database", "d1", "--no-install"], { cwd: tmp }).status, 0);
+  const dir = path.join(tmp, "app");
+  fs.symlinkSync(path.join(V2, "node_modules"), path.join(dir, "node_modules"));
+  const port = await freePort();
+  const child = spawn(process.execPath, [BIN, "dev", "--port", String(port)], { cwd: dir, env: { ...process.env, BUILDUO_CONFIG_DIR: tmp }, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const callTool = async (name, args) => {
+    const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const text = await res.text();
+    const json = JSON.parse(text.startsWith("{") ? text : text.split("\n").find((l) => l.startsWith("data: ")).slice(6));
+    assert.ok(!json.result.isError, json.result.content[0].text);
+    return JSON.parse(json.result.content[0].text);
+  };
+  try {
+    const deadline = Date.now() + 90_000;
+    while (!out.includes("is running")) {
+      if (Date.now() > deadline || child.exitCode !== null) assert.fail(`dev didn't start:\n${out}`);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.match(out, /Applying drizzle\/ to the local D1 database/);
+    const { invoice } = await callTool("add_invoice", { client: "Acme", amount: 42, dueDate: "2030-01-01" });
+    assert.equal(invoice.paid, false);
+    assert.deepEqual((await callTool("list_invoices", {})).invoices.map((i) => i.client), ["Acme"]);
+  } finally {
+    child.kill("SIGTERM");
+    await new Promise((r) => child.once("exit", r));
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { client } from "./api.mjs";
 import { builduoUrl, readLink, writeLink } from "./config.mjs";
 import { CliError } from "./errors.mjs";
+import { D1_NOT_HOSTED, projectDatabase } from "./database.mjs";
 import { createTarGz } from "./tar.mjs";
 
 /** Never uploaded: dependencies, build output, local state, secrets. */
@@ -129,6 +130,7 @@ export async function deploy(dir, flags = {}, log = console.log) {
   if (!fs.existsSync(path.join(dir, "wrangler.jsonc")) && !fs.existsSync(path.join(dir, "wrangler.json"))) {
     throw new CliError("No wrangler.jsonc here. Run builduo deploy in your project's folder.");
   }
+  if (projectDatabase(dir) === "d1") throw new CliError(D1_NOT_HOSTED);
   const files = projectFiles(dir);
   const conflicts = files.filter((f) => f.path.endsWith(".remote"));
   if (conflicts.length) {

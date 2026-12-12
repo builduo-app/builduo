@@ -11,7 +11,7 @@ import { Scheduler } from "./scheduler.js";
 import { QueueWorker } from "./queue-worker.js";
 import { authenticate, userFromContext } from "./auth.js";
 import { createServiceContext } from "./context.js";
-import { createDrizzleClient } from "./database.js";
+import { databaseFromEnv } from "./database.js";
 import { BUILDUO_PRINCIPAL } from "./gateway-auth.js";
 import { isBuilduoConnected, platformOf } from "./platform.js";
 import { builduoOrigin } from "./notify.js";
@@ -192,9 +192,10 @@ export class AppBuilder {
       const platform = platformOf(c.env);
       if (platform.db) {
         (c as any).set("db", platform.db());
-      } else if ((c.env as any).DATABASE_URL) {
-        const db = createDrizzleClient(c.env as any);
-        (c as any).set("db", db);
+      } else {
+        // Postgres (HYPERDRIVE or DATABASE_URL), else a D1 binding named DB
+        const db = databaseFromEnv(c.env as unknown as Record<string, unknown>);
+        if (db) (c as any).set("db", db);
       }
 
       await next();

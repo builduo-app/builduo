@@ -9,10 +9,11 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { devCors, forwardHeaders, isApiPath, isMcpPath, signIdentity, testUser } from "./gateway.mjs";
 import { builduoUrl, readCredentials, readLink } from "./config.mjs";
 import { CliError } from "./errors.mjs";
+import { parse as parseJsonc } from "jsonc-parser";
 
 const NOTIFY_PATH = "/api/apps/notify";
 
@@ -62,17 +63,56 @@ async function waitForUpstream(port, child, timeoutMs) {
  * wrangler would read itself) followed by the dev gateway values, so ours win. Passed with
  * --env-file so the secret never appears in the process list. Returns the file and a cleanup.
  */
-/** Whether the project turns the Builduo-connected switch on in its .dev.vars (or .env). */
-export function projectIsConnected(dir) {
+/** A value from the project's .dev.vars (or .env), or "". */
+function devVar(dir, name) {
   const own = [".dev.vars", ".env"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
-  if (!own) return false;
+  if (!own) return "";
   const line = fs
     .readFileSync(own, "utf8")
     .split("\n")
     .reverse()
-    .find((l) => /^\s*BUILDUO_CONNECTED\s*=/.test(l));
-  const value = line ? line.slice(line.indexOf("=") + 1).trim().replace(/^["']|["']$/g, "") : "";
-  return /^(1|true|yes|on)$/i.test(value);
+    .find((l) => new RegExp(`^\\s*${name}\\s*=`).test(l));
+  return line ? line.slice(line.indexOf("=") + 1).trim().replace(/^["']|["']$/g, "") : "";
+}
+
+/** Whether the project turns the Builduo-connected switch on in its .dev.vars (or .env). */
+export function projectIsConnected(dir) {
+  return /^(1|true|yes|on)$/i.test(devVar(dir, "BUILDUO_CONNECTED"));
+}
+
+/**
+ * Local stand-ins for Hyperdrive bindings (builduo self-host --db-connection hyperdrive): wrangler dev
+ * refuses one without a local connection string, so each gets the project's local DATABASE_URL.
+ */
+/**
+ * The local D1 database's migrations (an app on D1: a binding named DB): applied before the worker
+ * starts, so the local copy has the tables of the code. Returns whether it ran.
+ */
+function applyLocalD1Migrations(dir, log) {
+  const file = ["wrangler.jsonc", "wrangler.json"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+  const config = file ? parseJsonc(fs.readFileSync(file, "utf8"), [], { allowTrailingComma: true }) : {};
+  const db = (config?.d1_databases ?? []).find((d) => d.binding === "DB");
+  if (!db) return false;
+  const migrations = path.join(dir, db.migrations_dir ?? "migrations");
+  if (!fs.existsSync(migrations) || !fs.readdirSync(migrations).some((f) => f.endsWith(".sql"))) return false;
+  log("Applying drizzle/ to the local D1 database…");
+  const { cmd, args } = wranglerCommand(dir);
+  const r = spawnSync(cmd, [...args, "d1", "migrations", "apply", "DB", "--local"], { cwd: dir, stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, CI: "1" } });
+  if (r.status !== 0) throw new CliError("Applying the migrations to the local D1 database failed (output above). Fix the migration, then run builduo dev again.");
+  return true;
+}
+
+export function hyperdriveLocalEnv(dir) {
+  const file = ["wrangler.jsonc", "wrangler.json"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+  const config = file ? parseJsonc(fs.readFileSync(file, "utf8"), [], { allowTrailingComma: true }) : {};
+  const env = {};
+  const local = devVar(dir, "DATABASE_URL");
+  for (const h of config?.hyperdrive ?? []) {
+    const key = `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_${h.binding}`;
+    if (h.localConnectionString || process.env[key]) continue;
+    env[key] = local || "postgres://localhost:5432/postgres";
+  }
+  return { env, missing: Object.keys(env).length > 0 && !local };
 }
 
 function writeDevEnvFile(dir, values) {
@@ -110,6 +150,9 @@ export async function dev(dir, flags = {}, log = console.log) {
   });
   // The project's own setting (BUILDUO_CONNECTED in .dev.vars) decides; off by default
   const connected = projectIsConnected(dir);
+  applyLocalD1Migrations(dir, log);
+  const hyperdrive = hyperdriveLocalEnv(dir);
+  if (hyperdrive.missing) log("Hyperdrive is bound but .dev.vars has no DATABASE_URL: ctx.db points at postgres://localhost:5432/postgres locally.");
   const { cmd, args } = wranglerCommand(dir);
   const child = spawn(
     cmd,
@@ -121,7 +164,7 @@ export async function dev(dir, flags = {}, log = console.log) {
       "--env-file", envFile.file,
       ...(flags["wrangler-args"] ? String(flags["wrangler-args"]).split(" ").filter(Boolean) : []),
     ],
-    { cwd: dir, stdio: ["ignore", "inherit", "inherit"], env: process.env },
+    { cwd: dir, stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, ...hyperdrive.env } },
   );
 
   const server = http.createServer(async (req, res) => {

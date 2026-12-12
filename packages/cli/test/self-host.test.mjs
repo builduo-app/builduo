@@ -53,7 +53,14 @@ function project({ wranglerText = WRANGLER, files = {}, urls = {} } = {}) {
     fs.mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true });
     fs.writeFileSync(path.join(cwd, rel), text);
   }
-  const env = { BUILDUO_WRANGLER: path.join(here, "fake-wrangler.mjs"), FAKE_WRANGLER_STATE: account, FAKE_WRANGLER_URLS: JSON.stringify(urls), BUILDUO_FORCE_TTY: "" };
+  const env = {
+    BUILDUO_WRANGLER: path.join(here, "fake-wrangler.mjs"),
+    BUILDUO_DRIZZLE_KIT: path.join(here, "fake-drizzle-kit.mjs"),
+    FAKE_WRANGLER_STATE: account,
+    FAKE_WRANGLER_URLS: JSON.stringify(urls),
+    BUILDUO_FORCE_TTY: "",
+    BUILDUO_DATABASE_URL: "",
+  };
   const read = (rel) => fs.readFileSync(path.join(cwd, rel), "utf8");
   const exists = (rel) => fs.existsSync(path.join(cwd, rel));
   const cf = () => JSON.parse(fs.readFileSync(account, "utf8"));
@@ -386,4 +393,250 @@ test("builduo issuer users and revoke run against the recorded D1 database", asy
   assert.equal(injection.code, 1);
   assert.notEqual(p.cf().log.at(-1).sql, undefined);
   assert.doesNotMatch(p.cf().log.at(-1).sql, /DROP TABLE/);
+});
+
+// ── The app's database ───────────────────────────────────────────
+
+const DB_URL = "postgres://app:s3cret-pw@db.example.com/invoices";
+const SCHEMA = {
+  "drizzle.config.ts": "export default {};\n",
+  "src/db/schema.ts": "export const invoices = {};\n",
+  "node_modules/@builduo/framework/package.json": JSON.stringify({ version: "0.3.0" }),
+};
+const OIDC_FLAGS = ["--auth", "oidc", "--issuer-url", "https://id.acme.com", "--yes"];
+
+function assertUrlNowhere(p, res) {
+  for (const [file, text] of Object.entries(p.snapshot())) assert.ok(!text.includes("s3cret-pw"), `${file} contains the connection string`);
+  assert.ok(!(res.stdout + res.stderr).includes("s3cret-pw"), "the output shows the connection string");
+  assert.ok(!JSON.stringify(p.cf().log.map((e) => e.args)).includes("s3cret-pw"), "a logged command line shows the connection string");
+}
+
+test("postgres through Hyperdrive (single): created, bound, first migration generated and applied before any deploy", async () => {
+  const p = project({ files: SCHEMA });
+  const res = await run(["self-host", "--layout", "single", "--database", "postgres", "--db-connection", "hyperdrive", ...ISSUER_FLAGS], {
+    cwd: p.cwd,
+    env: { ...p.env, BUILDUO_DATABASE_URL: DB_URL },
+  });
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  const cmds = commands(p.cf());
+  assert.deepEqual(cmds.slice(0, 4), ["invoices: d1 create invoices-issuer", "invoices: hyperdrive create invoices-db --connection-string=…", "drizzle-kit: generate", "drizzle-kit: migrate"]);
+  assert.ok(cmds.indexOf("drizzle-kit: migrate") < cmds.indexOf("invoices: deploy"));
+  assert.equal(p.cf().hyperdrive["invoices-db"].connectionString, DB_URL);
+  const migrate = p.cf().log.find((e) => e.worker === "drizzle-kit" && e.args[0] === "migrate");
+  assert.equal(migrate.databaseUrl, DB_URL);
+  assert.equal(p.cf().log.find((e) => e.args[0] === "generate").databaseUrl, null);
+
+  const config = JSON.parse(p.read("wrangler.jsonc").replace(/^\s*\/\/.*$/gm, ""));
+  assert.deepEqual(config.hyperdrive, [{ binding: "HYPERDRIVE", id: "ab".repeat(16) }]);
+  assert.ok(p.exists("drizzle/0000_first.sql"));
+  assert.equal(p.cf().secrets.invoices.DATABASE_URL, undefined);
+  const state = JSON.parse(p.read("builduo.self-host.json"));
+  assert.deepEqual(state.database, { kind: "postgres", connection: "hyperdrive", hyperdriveId: "ab".repeat(16) });
+  assert.match(res.stdout, /Postgres through Hyperdrive/);
+  assertUrlNowhere(p, res);
+
+  // A re-run without the connection string keeps the database and applies nothing
+  const logged = p.cf().log.length;
+  const again = await run(["self-host", "--yes"], { cwd: p.cwd, env: p.env });
+  assert.equal(again.code, 0, again.stderr + again.stdout);
+  const later = commands({ log: p.cf().log.slice(logged) });
+  assert.ok(!later.some((c) => c.includes("hyperdrive create") || c.startsWith("drizzle-kit")), later.join("\n"));
+  assert.match(again.stdout, /no migrations were applied/);
+  assert.deepEqual(JSON.parse(p.read("builduo.self-host.json")).database, state.database);
+});
+
+test("postgres direct (separate): DATABASE_URL secret on the app worker only, existing migrations applied, no generate", async () => {
+  const p = project({ files: { ...SCHEMA, "drizzle/0000_init.sql": "SELECT 1;\n", "drizzle/meta/_journal.json": "{}" } });
+  const res = await run(["self-host", "--layout", "separate", "--database", "postgres", "--db-connection", "direct", ...OIDC_FLAGS], {
+    cwd: p.cwd,
+    env: { ...p.env, BUILDUO_DATABASE_URL: DB_URL },
+  });
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  const cmds = commands(p.cf());
+  assert.equal(cmds[0], "drizzle-kit: migrate");
+  assert.ok(!cmds.some((c) => c.includes("generate") || c.includes("hyperdrive")));
+  assert.equal(p.cf().secrets.invoices.DATABASE_URL, DB_URL);
+  assert.equal(p.cf().secrets["invoices-gateway"].DATABASE_URL, undefined);
+  assert.equal(p.read("wrangler.jsonc"), WRANGLER);
+  assert.deepEqual(JSON.parse(p.read("builduo.self-host.json")).database, { kind: "postgres", connection: "direct" });
+  assertUrlNowhere(p, res);
+});
+
+test("postgres through Hyperdrive (separate): the binding goes in the app's own wrangler.jsonc, comments kept", async () => {
+  const p = project({ files: { ...SCHEMA, "drizzle/meta/_journal.json": "{}" } });
+  const res = await run(["self-host", "--layout", "separate", "--database", "postgres", "--db-connection", "hyperdrive", ...OIDC_FLAGS], {
+    cwd: p.cwd,
+    env: { ...p.env, BUILDUO_DATABASE_URL: DB_URL },
+  });
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  const text = p.read("wrangler.jsonc");
+  assert.match(text, /\/\/ The worker name for local dev\./);
+  assert.deepEqual(JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")).hyperdrive, [{ binding: "HYPERDRIVE", id: "ab".repeat(16) }]);
+  const appDeploy = p.cf().log.find((e) => e.worker === "invoices" && e.args[0] === "deploy");
+  assert.ok(appDeploy, "the app was deployed");
+  assertUrlNowhere(p, res);
+});
+
+test("a project with a schema: the database is asked for, and without a terminal the missing settings say how", async () => {
+  const p = project({ files: SCHEMA });
+  const res = await run(["self-host", "--layout", "single", ...OIDC_FLAGS], { cwd: p.cwd, env: p.env });
+  assert.equal(res.code, 1);
+  assert.match(res.stderr, /--database postgres\|none/);
+  assert.equal(fs.existsSync(p.env.FAKE_WRANGLER_STATE), false);
+
+  const url = await run(["self-host", "--layout", "single", "--database", "postgres", "--db-connection", "direct", ...OIDC_FLAGS], { cwd: p.cwd, env: p.env });
+  assert.equal(url.code, 1);
+  assert.match(url.stderr, /BUILDUO_DATABASE_URL=postgres:\/\/…/);
+
+  const bad = await run(["self-host", "--layout", "single", "--database", "postgres", "--db-connection", "direct", ...OIDC_FLAGS], {
+    cwd: p.cwd,
+    env: { ...p.env, BUILDUO_DATABASE_URL: "mysql://nope" },
+  });
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /must start with postgres:\/\//);
+});
+
+test("in a terminal: picks Postgres through Hyperdrive by default and reads the connection string", async () => {
+  const p = project({ files: SCHEMA });
+  // app URL (Enter), database (Enter = postgres), connection (Enter = hyperdrive), connection string, confirm
+  const input = ["", "", "", DB_URL, "y", ""].join("\n");
+  const res = await run(["self-host", "--layout", "single", "--auth", "oidc", "--issuer-url", "https://id.acme.com", "--app-name", "Invoices"], {
+    cwd: p.cwd,
+    env: { ...p.env, BUILDUO_FORCE_TTY: "1" },
+    input,
+  });
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /Neon \(free tier at neon\.com\)/);
+  assert.equal(p.cf().hyperdrive["invoices-db"].connectionString, DB_URL);
+  assert.ok(p.exists("drizzle/0000_first.sql"));
+});
+
+test("--database none and a project without a schema: no database steps", async () => {
+  const p = project({ files: SCHEMA });
+  const res = await run(["self-host", "--layout", "single", "--database", "none", ...OIDC_FLAGS], { cwd: p.cwd, env: p.env });
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  assert.ok(!commands(p.cf()).some((c) => c.includes("hyperdrive") || c.startsWith("drizzle-kit") || c.includes("DATABASE_URL")));
+  assert.deepEqual(JSON.parse(p.read("builduo.self-host.json")).database, { kind: "none" });
+
+  const plain = project();
+  assert.equal((await run(["self-host", "--layout", "single", ...OIDC_FLAGS], { cwd: plain.cwd, env: plain.env })).code, 0);
+  assert.equal(JSON.parse(plain.read("builduo.self-host.json")).database, undefined);
+});
+
+test("Hyperdrive is refused with a framework that can't read it", async () => {
+  const p = project({ files: { ...SCHEMA, "node_modules/@builduo/framework/package.json": JSON.stringify({ version: "0.2.0" }) } });
+  const res = await run(["self-host", "--layout", "single", "--database", "postgres", "--db-connection", "hyperdrive", ...OIDC_FLAGS], {
+    cwd: p.cwd,
+    env: { ...p.env, BUILDUO_DATABASE_URL: DB_URL },
+  });
+  assert.equal(res.code, 1);
+  assert.match(res.stderr, /@builduo\/framework 0\.3\.0 or later/);
+  assert.equal(fs.existsSync(p.env.FAKE_WRANGLER_STATE), false);
+});
+
+test("--check verifies the database: the Hyperdrive config and binding, or the DATABASE_URL secret", async () => {
+  const site = await serve((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ authorization_servers: ["https://id.acme.com"] }));
+  });
+  try {
+    const p = project({ files: SCHEMA, urls: { invoices: site.url } });
+    const flags = ["self-host", "--layout", "single", "--database", "postgres", "--db-connection", "hyperdrive", ...OIDC_FLAGS];
+    assert.equal((await run(flags, { cwd: p.cwd, env: { ...p.env, BUILDUO_DATABASE_URL: DB_URL } })).code, 0);
+    const ok = await run(["self-host", "--check"], { cwd: p.cwd, env: p.env });
+    assert.equal(ok.code, 0, ok.stderr + ok.stdout);
+    assert.match(ok.stdout, /Hyperdrive (ab)+ exists/);
+
+    const account = p.cf();
+    delete account.hyperdrive;
+    fs.writeFileSync(p.env.FAKE_WRANGLER_STATE, JSON.stringify(account));
+    const gone = await run(["self-host", "--check"], { cwd: p.cwd, env: p.env });
+    assert.equal(gone.code, 1);
+    assert.match(gone.stderr, /isn't in the account/);
+  } finally {
+    await site.close();
+  }
+});
+
+// ── Apps on D1 ───────────────────────────────────────────────────
+
+const D1_WRANGLER = WRANGLER.replace(
+  '"compatibility_flags": ["nodejs_compat_v2"]',
+  '"compatibility_flags": ["nodejs_compat_v2"],\n  "d1_databases": [{ "binding": "DB", "database_name": "invoices", "database_id": "local", "migrations_dir": "drizzle" }]',
+);
+const D1_FILES = {
+  "drizzle.config.ts": 'export default defineConfig({ out: "./drizzle", schema: "./src/db/schema.ts", dialect: "sqlite" });\n',
+  "src/db/schema.ts": 'export const invoices = sqliteTable("invoices", {});\n',
+  "drizzle/0000_init.sql": "CREATE TABLE invoices (id text);\n",
+  "drizzle/meta/_journal.json": "{}",
+};
+
+test("an app on D1 (single): its database created and bound as DB, migrations applied before any deploy, no question asked", async () => {
+  const p = project({ wranglerText: D1_WRANGLER, files: D1_FILES });
+  // No --database and no terminal: the schema decides
+  const res = await run(["self-host", "--layout", "single", ...OIDC_FLAGS], { cwd: p.cwd, env: p.env });
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  const cmds = commands(p.cf());
+  assert.deepEqual(cmds.slice(0, 2), ["invoices: d1 create invoices-db", "invoices: d1 migrations apply DB --remote"]);
+  assert.ok(cmds.indexOf("invoices: d1 migrations apply DB --remote") < cmds.indexOf("invoices: deploy"));
+  assert.ok(!cmds.some((c) => c.includes("hyperdrive") || c.startsWith("drizzle-kit") || c.includes("DATABASE_URL")));
+
+  const text = p.read("wrangler.jsonc");
+  assert.match(text, /\/\/ The worker name for local dev\./);
+  const config = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ""));
+  assert.deepEqual(config.d1_databases, [{ binding: "DB", database_name: "invoices-db", database_id: "db-invoices-db", migrations_dir: "drizzle" }]);
+  assert.deepEqual(JSON.parse(p.read("builduo.self-host.json")).database, { kind: "d1", name: "invoices-db", databaseId: "db-invoices-db" });
+  assert.match(res.stdout, /Cloudflare D1/);
+
+  // A re-run creates nothing and applies new migrations again (D1 skips the ones it has)
+  const logged = p.cf().log.length;
+  assert.equal((await run(["self-host", "--yes"], { cwd: p.cwd, env: p.env })).code, 0);
+  const later = commands({ log: p.cf().log.slice(logged) });
+  assert.ok(!later.some((c) => c.includes("d1 create invoices-db")), later.join("\n"));
+  assert.ok(later.includes("invoices: d1 migrations apply DB --remote"));
+});
+
+test("an app on D1 (separate): bound in the app's own config, first migration generated when there's none", async () => {
+  const files = { ...D1_FILES, "drizzle/0000_init.sql": null, "drizzle/meta/_journal.json": null };
+  const p = project({ wranglerText: D1_WRANGLER, files });
+  const res = await run(["self-host", "--layout", "separate", ...OIDC_FLAGS], { cwd: p.cwd, env: p.env });
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  const cmds = commands(p.cf());
+  assert.deepEqual(cmds.slice(0, 3), ["invoices: d1 create invoices-db", "drizzle-kit: generate", "invoices: d1 migrations apply DB --remote"]);
+  assert.equal(JSON.parse(p.read("wrangler.jsonc").replace(/^\s*\/\/.*$/gm, "")).d1_databases[0].database_id, "db-invoices-db");
+  assert.ok(p.exists("drizzle/0000_first.sql"));
+});
+
+test("an app on D1: a database id already in wrangler.jsonc is kept; Postgres flags are refused", async () => {
+  const p = project({ wranglerText: D1_WRANGLER.replace('"database_name": "invoices", "database_id": "local"', '"database_name": "mine", "database_id": "abc-123"'), files: D1_FILES });
+  const res = await run(["self-host", "--layout", "single", ...OIDC_FLAGS], { cwd: p.cwd, env: p.env });
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  assert.ok(!commands(p.cf()).some((c) => c.includes("d1 create invoices-db")));
+  assert.deepEqual(JSON.parse(p.read("builduo.self-host.json")).database, { kind: "d1", name: "mine", databaseId: "abc-123" });
+
+  const pg = project({ wranglerText: D1_WRANGLER, files: D1_FILES });
+  const refused = await run(["self-host", "--layout", "single", "--database", "postgres", ...OIDC_FLAGS], { cwd: pg.cwd, env: pg.env });
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /its database is D1/);
+  const notD1 = project({ files: SCHEMA });
+  const wrong = await run(["self-host", "--layout", "single", "--database", "d1", ...OIDC_FLAGS], { cwd: notD1.cwd, env: notD1.env });
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.stderr, /--database d1 needs a SQLite schema/);
+});
+
+test("--check verifies an app's D1 database and its binding", async () => {
+  const site = await serve((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ authorization_servers: ["https://id.acme.com"] }));
+  });
+  try {
+    const p = project({ wranglerText: D1_WRANGLER, files: D1_FILES, urls: { invoices: site.url } });
+    assert.equal((await run(["self-host", "--layout", "single", ...OIDC_FLAGS], { cwd: p.cwd, env: p.env })).code, 0);
+    const ok = await run(["self-host", "--check"], { cwd: p.cwd, env: p.env });
+    assert.equal(ok.code, 0, ok.stderr + ok.stdout);
+    assert.match(ok.stdout, /the D1 database invoices-db exists/);
+    assert.match(ok.stdout, /binds it as DB/);
+  } finally {
+    await site.close();
+  }
 });

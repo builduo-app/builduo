@@ -46,6 +46,43 @@ test("creates a named invoice-tracker project that type-checks", () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+test("--database d1: a SQLite schema on D1 that type-checks, with its first migration in step with the schema", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "create-builduo-"));
+  const res = create(["edge-invoices", "--database", "d1", "--no-install"], tmp);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /database: d1/);
+  assert.match(res.stdout, /builduo self-host/);
+  assert.doesNotMatch(res.stdout, /builduo deploy/);
+
+  const dir = path.join(tmp, "edge-invoices");
+  const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
+  assert.match(read("src/db/schema.ts"), /sqliteTable/);
+  assert.match(read("src/db/schema.ts"), /interface Register \{\s*database: "d1"/);
+  assert.match(read("drizzle.config.ts"), /dialect: "sqlite"/);
+  assert.match(read("wrangler.jsonc"), /"binding": "DB", "database_name": "edge-invoices", "database_id": "local"/);
+  assert.doesNotMatch(read(".gitignore"), /^drizzle\/$/m, "D1 migrations are committed");
+  assert.ok(fs.existsSync(path.join(dir, "drizzle", "0000_init.sql")));
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.name, "edge-invoices");
+  for (const dep of ["postgres", "@builduo/node", "dotenv"]) assert.equal(pkg.dependencies[dep] ?? pkg.devDependencies[dep], undefined, dep);
+  assert.equal(pkg.scripts["db:generate"], "drizzle-kit generate");
+  assert.equal(pkg.scripts["db:push"], undefined);
+
+  fs.symlinkSync(path.join(V2, "node_modules"), path.join(dir, "node_modules"));
+  const tsc = spawnSync(TSC, ["--noEmit", "-p", dir], { encoding: "utf8" });
+  assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr);
+  // ctx.vectors needs Postgres: in an app on D1 it's a type error
+  fs.writeFileSync(path.join(dir, "src", "vectors.ts"), 'import type { ServiceContext } from "@builduo/framework";\nexport const q = (ctx: ServiceContext) => ctx.vectors.query([1]);\n');
+  const vectors = spawnSync(TSC, ["--noEmit", "-p", dir], { encoding: "utf8" });
+  assert.match(vectors.stdout, /Property 'query' does not exist on type 'VectorsUnavailable'/);
+  fs.rmSync(path.join(dir, "src", "vectors.ts"));
+  // The shipped migration matches the schema: generate finds nothing to write
+  const generate = spawnSync(path.join(V2, "node_modules", ".bin", "drizzle-kit"), ["generate"], { cwd: dir, encoding: "utf8" });
+  assert.equal(generate.status, 0, generate.stdout + generate.stderr);
+  assert.match(generate.stdout, /No schema changes/);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 test("refuses a non-empty directory and an unknown template", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "create-builduo-"));
   fs.mkdirSync(path.join(tmp, "taken"));
@@ -56,6 +93,9 @@ test("refuses a non-empty directory and an unknown template", () => {
   const unknown = create(["new", "--template", "crm", "--no-install"], tmp);
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /Unknown template "crm". Available: invoice-tracker/);
+  const db = create(["new", "--database", "mysql", "--no-install"], tmp);
+  assert.equal(db.status, 1);
+  assert.match(db.stderr, /--database must be postgres or d1/);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 

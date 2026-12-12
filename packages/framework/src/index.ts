@@ -40,6 +40,8 @@ export {
   createR2Storage,
   createWorkersAiClient,
   createPgVectors,
+  unavailableVectors,
+  VectorsUnavailableError,
   VECTORS_TABLE,
   DEFAULT_TEXT_MODEL,
   DEFAULT_EMBEDDING_MODEL,
@@ -55,6 +57,7 @@ export type {
   Vectors,
   VectorItem,
   VectorMatch,
+  VectorsUnavailable,
 } from "./building-blocks.js";
 
 // tool() shorthand (plan 3.1)
@@ -100,8 +103,8 @@ export { zFile } from "./zod-file.js";
 export type { ZFileOptions } from "./zod-file.js";
 
 // Database Layer
-export { createDrizzleClient, aggregateSchemas } from "./database.js";
-export type { DrizzleClient } from "./database.js";
+export { createDrizzleClient, createD1Client, databaseFromEnv, databaseUrl, isD1Binding, aggregateSchemas, D1_BINDING } from "./database.js";
+export type { AppDatabase, D1Client, DrizzleClient, PostgresClient, Register } from "./database.js";
 
 // UI Schema (declarative UI returned by tool handlers)
 export { parseUiSchema, uiComponentSchema, uiActionSchema } from "./ui-schema.js";

@@ -415,10 +415,31 @@ Cloudflare account, with no Builduo behind it. The app code is the same; what's 
 - Not available: `builduo deploy`, `pull` and `logs`; `ctx.notify` (it throws); `ctx.connections`
   and integrations; the dashboard, including its Connect tab for frontends.
 - Secrets: `npx wrangler secret put NAME`, not `builduo secrets set`. Logs: `npx wrangler tail`.
-- Database: nothing creates it or applies migrations for you. Set `DATABASE_URL` (any Postgres)
-  with `npx wrangler secret put DATABASE_URL`, and apply new migrations with
-  `npx drizzle-kit migrate` (with `DATABASE_URL` in `.dev.vars` or the environment) before deploying.
+- Database: any Postgres the owner chose in `builduo self-host`, reached through Cloudflare
+  Hyperdrive (a `HYPERDRIVE` binding in `wrangler.jsonc`) or a `DATABASE_URL` secret; `ctx.db`
+  works the same either way. Generate migrations as above (`npx drizzle-kit generate`); re-running
+  `npx builduo self-host` with the connection string applies them before it deploys. Never put the
+  connection string in a file of the project other than `.dev.vars`.
 - Full guide: https://github.com/builduo-app/builduo/blob/main/docs/self-hosting.md
+
+### Apps on Cloudflare D1
+
+The app's database is Cloudflare D1 (SQLite) when `src/db/schema.ts` uses `sqliteTable` and
+declares `interface Register { database: "d1" }` (projects made with
+`npm create builduo-app -- --database d1`). Such an app is self-hosted only. What changes from the
+Postgres guidance above:
+
+- Tables: `sqliteTable` from `drizzle-orm/sqlite-core`. Ids:
+  `text("id").primaryKey().$defaultFn(() => crypto.randomUUID())`; dates: `text` (YYYY-MM-DD);
+  timestamps: `integer("…", { mode: "timestamp" })`; booleans: `integer("…", { mode: "boolean" })`;
+  amounts: `real`.
+- No `ctx.vectors`: it needs Postgres (a type error, and it throws). No interactive transactions:
+  `ctx.db.batch([...])` instead of `ctx.db.transaction(...)`.
+- Migrations: `npx drizzle-kit generate` writes them to `drizzle/`; commit them. `builduo dev`
+  applies them to the local database, and re-running `npx builduo self-host` to the deployed one.
+  The rules above about destructive changes and renames still hold.
+- `builduo deploy` refuses the app. Never move the schema to `pgTable` unless the person asks to
+  move the app to Postgres.
 
 ## Working on the project
 

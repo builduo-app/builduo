@@ -8,16 +8,34 @@ export function interactive() {
   return !!process.stdin.isTTY || process.env.BUILDUO_FORCE_TTY === "1";
 }
 
+/** Ask without echoing what's typed (secret values). Needs a real terminal. */
+export function promptHidden(question) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    const write = rl._writeToOutput?.bind(rl);
+    rl._writeToOutput = (s) => {
+      if (s.startsWith(question)) write?.(question);
+    };
+    rl.question(question, (answer) => {
+      rl.close();
+      process.stdout.write("\n");
+      resolve(answer);
+    });
+  });
+}
+
 export function createPrompter() {
   let rl = null;
   const lines = [];
   const waiting = [];
   let closed = false;
+  let suspended = false;
   const start = () => {
     if (rl) return;
     rl = readline.createInterface({ input: process.stdin, terminal: false });
     rl.on("line", (line) => (waiting.length ? waiting.shift()(line) : lines.push(line)));
     rl.on("close", () => {
+      if (suspended) return;
       closed = true;
       while (waiting.length) waiting.shift()("");
     });
@@ -48,6 +66,16 @@ export function createPrompter() {
         if (closed && !lines.length) return fallback;
         process.stdout.write(`Answer 1-${choices.length}.\n`);
       }
+    },
+    /** Ask for a secret: hidden in a real terminal; read as a plain line when answers are piped (tests). */
+    async secret(question) {
+      if (!process.stdin.isTTY) return this.ask(question);
+      // The line reader would echo and consume the input: stop it while the hidden prompt runs
+      suspended = true;
+      rl?.close();
+      rl = null;
+      suspended = false;
+      return (await promptHidden(`${question}: `)).trim();
     },
     async confirm(question) {
       const answer = (await this.ask(`${question} (y/N)`)).toLowerCase();

@@ -32,6 +32,18 @@ describe("createDrizzleClient", () => {
 
     expect(drizzle).toHaveBeenCalledWith("postgres://other@localhost/testdb");
   });
+
+  it("prefers a Hyperdrive binding named HYPERDRIVE over DATABASE_URL", async () => {
+    const { drizzle } = await import("drizzle-orm/postgres-js");
+    const { createDrizzleClient, databaseUrl } = await import("./database.js");
+
+    const env = { DATABASE_URL: "postgres://direct@db/app", HYPERDRIVE: { connectionString: "postgres://pooled@hyperdrive.local/app" } };
+    createDrizzleClient(env);
+
+    expect(drizzle).toHaveBeenCalledWith("postgres://pooled@hyperdrive.local/app");
+    expect(databaseUrl({ HYPERDRIVE: { connectionString: "postgres://h/app" } })).toBe("postgres://h/app");
+    expect(databaseUrl({})).toBeNull();
+  });
 });
 
 describe("aggregateSchemas", () => {
@@ -96,5 +108,27 @@ describe("aggregateSchemas", () => {
     expect(result).toEqual({
       tasksTable: { name: "tasks" },
     });
+  });
+});
+
+describe("D1", () => {
+  const fakeD1 = () => ({ prepare: () => ({}), batch: async () => [], exec: async () => ({}), dump: async () => new ArrayBuffer(0) });
+
+  it("uses a D1 binding named DB when there's no Postgres, and Postgres when there is", async () => {
+    const { databaseFromEnv, isD1Client } = await import("./database.js");
+    const d1 = databaseFromEnv({ DB: fakeD1() });
+    expect(d1).not.toBeNull();
+    expect(isD1Client(d1)).toBe(true);
+    const pg = databaseFromEnv({ DB: fakeD1(), DATABASE_URL: "postgres://u@h/db" });
+    expect(isD1Client(pg)).toBe(false);
+    expect(databaseFromEnv({ DB: "not a binding" })).toBeNull();
+  });
+
+  it("ctx.vectors on D1 throws an error that says it needs Postgres", async () => {
+    const { createD1Client } = await import("./database.js");
+    const { createServiceContext } = await import("./context.js");
+    const ctx = createServiceContext({} as never, { waitUntil() {} } as never, { db: createD1Client(fakeD1() as never) });
+    expect(ctx.db).toBeDefined();
+    await expect((ctx.vectors as unknown as { query: (v: number[]) => Promise<unknown> }).query([1, 2])).rejects.toThrow(/needs Postgres/);
   });
 });

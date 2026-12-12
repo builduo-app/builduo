@@ -1,0 +1,7 @@
+# Local settings for `builduo dev` (copy to .dev.vars, which is never committed).
+
+# ctx.db is Cloudflare D1: `builduo dev` runs a local copy and applies drizzle/ to it, so there's
+# nothing to set for the database.
+
+# Secrets your tools declare in defineTools({ secrets }) go here too, e.g.
+# STRIPE_KEY=sk_test_...

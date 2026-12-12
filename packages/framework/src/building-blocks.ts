@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { DrizzleClient } from "./database.js";
+import type { PostgresClient } from "./database.js";
 
 /**
  * Neutral building blocks (D34): file storage and model calls as plain interfaces, so tool code
@@ -149,6 +149,28 @@ export interface Vectors {
   delete(ids: string[], options?: { namespace?: string }): Promise<void>;
 }
 
+/** ctx.vectors in an app on D1 (types.ts): vector search needs Postgres with pgvector. */
+export interface VectorsUnavailable {
+  readonly "ctx.vectors needs Postgres (pgvector): it isn't available in an app on D1": never;
+}
+
+/** Thrown when an app on D1 calls ctx.vectors anyway (e.g. from untyped code). */
+export class VectorsUnavailableError extends Error {
+  readonly code = "VECTORS_UNAVAILABLE";
+  constructor() {
+    super("ctx.vectors needs Postgres (pgvector), and this app's database is Cloudflare D1. Store vectors in a Postgres database, or search another way.");
+    this.name = "VectorsUnavailableError";
+  }
+}
+
+/** ctx.vectors on D1: every call throws VectorsUnavailableError. */
+export function unavailableVectors(): Vectors {
+  const fail = async (): Promise<never> => {
+    throw new VectorsUnavailableError();
+  };
+  return { upsert: fail, query: fail, delete: fail };
+}
+
 /** The table ctx.vectors keeps in the app's database (created on first use). */
 export const VECTORS_TABLE = "buildee_vectors";
 
@@ -164,7 +186,7 @@ function vectorLiteral(vector: number[]): string {
  * database gets the same "how to get one" error (and Builduo provisions one when tools use
  * ctx.vectors).
  */
-export function createPgVectors(getDb: () => DrizzleClient, defaultNamespace: string): Vectors {
+export function createPgVectors(getDb: () => PostgresClient, defaultNamespace: string): Vectors {
   let ready: Promise<unknown> | null = null;
   const db = async () => {
     const client = getDb();

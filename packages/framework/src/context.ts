@@ -1,12 +1,12 @@
 import type { Secrets, ServiceContext } from "./types.js";
-import type { DrizzleClient } from "./database.js";
+import { isD1Client, type DrizzleClient, type PostgresClient } from "./database.js";
 import { createConnectionsFromEnv, createIntegrationsClient, type IntegrationsEnv } from "./integrations.js";
 import { createConnections } from "./connections.js";
 import { gatewaySecrets } from "./gateway-auth.js";
 import { signJob } from "./gateway-contract.js";
 import { createNotifier, NotifyError, type Notify } from "./notify.js";
 import { isBuilduoConnected, platformOf } from "./platform.js";
-import { createPgVectors, createR2Storage, createWorkersAiClient } from "./building-blocks.js";
+import { createPgVectors, createR2Storage, createWorkersAiClient, unavailableVectors } from "./building-blocks.js";
 
 /**
  * The message envelope sent to the queue when running in Workers for Platforms mode.
@@ -124,7 +124,13 @@ export function createServiceContext(
   };
   Object.defineProperty(context, "db", { enumerable: true, get: getDb });
   const namespace = overrides?.tenant?.id ?? "default";
-  context.vectors = platform.vectors ? platform.vectors(getDb, namespace) : createPgVectors(getDb, namespace);
+  // Vector search needs Postgres: an app on D1 gets a ctx.vectors that says so
+  const getPg = getDb as unknown as () => PostgresClient;
+  (context as { vectors: unknown }).vectors = isD1Client(db)
+    ? unavailableVectors()
+    : platform.vectors
+      ? platform.vectors(getPg, namespace)
+      : createPgVectors(getPg, namespace);
   return context;
 }
 
@@ -143,7 +149,7 @@ export class MissingDatabaseError extends Error {
   readonly code = "NO_DATABASE";
   constructor() {
     super(
-      "This tool uses ctx.db (or ctx.vectors), but the app has no database (DATABASE_URL isn't set). " +
+      "This tool uses ctx.db (or ctx.vectors), but the app has no database (no DATABASE_URL, HYPERDRIVE binding or D1 binding named DB). " +
         "On Builduo a database is added automatically when your tools use ctx.db or ctx.vectors: deploy again. " +
         "Locally, put DATABASE_URL in .dev.vars. If the tool shouldn't store data, remove the ctx.db call.",
     );
@@ -155,7 +161,7 @@ export class MissingDatabaseError extends Error {
  * Platform settings Builduo manages. They aren't secrets a tool should read: the framework uses
  * them for ctx.db, ctx.notify, ctx.oomol and the gateway check.
  */
-const RESERVED_ENV = /^(BUILDUO_|JWKS_|API_TOKEN_|OPEN_CONNECTOR_)|^(DATABASE_URL|WORKER_NAME|BUILDUO_PLATFORM)$/;
+const RESERVED_ENV = /^(BUILDUO_|JWKS_|API_TOKEN_|OPEN_CONNECTOR_)|^(DATABASE_URL|HYPERDRIVE|WORKER_NAME|BUILDUO_PLATFORM)$/;
 
 export function createSecrets(env: Record<string, unknown>): Secrets {
   const get = (name: string): string | undefined => {

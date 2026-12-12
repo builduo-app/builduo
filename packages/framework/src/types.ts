@@ -1,11 +1,11 @@
 import "./globals.js";
 import type { Notify } from "./notify.js";
 import { z } from "zod";
-import type { DrizzleClient } from "./database.js";
+import type { AppDatabase, DrizzleClient } from "./database.js";
 import type { AuthUser } from "./auth.js";
 import type { IntegrationsClient } from "./integrations.js";
 import type { Connections } from "./connections.js";
-import type { AiClient, Storage, Vectors } from "./building-blocks.js";
+import type { AiClient, Storage, Vectors, VectorsUnavailable } from "./building-blocks.js";
 
 // ── Transport & HTTP ────────────────────────────────────────────────
 
@@ -73,8 +73,9 @@ export interface ServiceExposure {
 /** The typed context injected into every service handler */
 export interface ServiceContext {
   /**
-   * The app's Postgres database (Drizzle). Reading it in an app without a database throws an
-   * error saying how to get one: Builduo adds a database on deploy when the tools use `ctx.db`.
+   * The app's database (Drizzle): Postgres, or Cloudflare D1 when the app declares it (Register,
+   * self-hosted only). Reading it in an app without a database throws an error saying how to get
+   * one: Builduo adds a database on deploy when the tools use `ctx.db`.
    */
   db: DrizzleClient;
   /**
@@ -86,8 +87,11 @@ export interface ServiceContext {
   storage: Storage;
   /** Model calls from any provider: `generate({ prompt })` and `embed(texts)`. */
   ai: AiClient;
-  /** Vector search (pgvector in the app's database): `upsert`, `query`, `delete`. Needs ctx.db. */
-  vectors: Vectors;
+  /**
+   * Vector search (pgvector in the app's database): `upsert`, `query`, `delete`. Needs ctx.db on
+   * Postgres: unavailable in an app on D1.
+   */
+  vectors: AppDatabase extends "d1" ? VectorsUnavailable : Vectors;
   /**
    * @deprecated Raw R2 binding, kept only so apps written against it still build. Use
    * `ctx.storage`; this goes away in a later 0.x release.

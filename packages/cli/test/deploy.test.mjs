@@ -138,3 +138,15 @@ test("unmerged pull conflicts block a deploy", async () => {
   assert.match(res.stderr, /Finish merging first[\s\S]*src\/tools\.ts\.remote/);
   await ctx.fake.close();
 });
+
+test("an app on D1 is refused before anything is uploaded, with the way to self-host it", async () => {
+  const ctx = await setup({ source: null });
+  fs.writeFileSync(path.join(ctx.cwd, "drizzle.config.ts"), 'export default defineConfig({ out: "./drizzle", dialect: "sqlite" });\n');
+  const res = await run(["deploy", "--yes", "--poll-ms", "10"], { cwd: ctx.cwd, env: ctx.env });
+  assert.equal(res.code, 1);
+  assert.match(res.stderr, /Cloudflare D1, which Builduo doesn't host/);
+  assert.match(res.stderr, /builduo self-host/);
+  assert.equal(ctx.fake.data.upload ?? null, null);
+  assert.equal(ctx.fake.data.created ?? null, null);
+  await ctx.fake.close();
+});

@@ -41,6 +41,9 @@ Self-hosting on your own Cloudflare account (no Builduo):
                       --layout single|separate  --auth issuer|oidc  --app-url https://tools.example.com
                       --allowed-domains acme.com  --allowed-emails ada@acme.com  --open-sign-up
                       --mail-from sign-in@acme.com  --app-name "Acme tools"  --issuer-url https://…
+                      --database postgres|none  --db-connection hyperdrive|direct
+                      (the connection string is asked for, or read from BUILDUO_DATABASE_URL;
+                      an app on D1 gets its D1 database created and bound, no question)
                       --yes  --force (change layout or issuer URL, overwrite an edited entry file)
                       --check (verify the deployment)  --print-secrets
   issuer users        Who has signed in to the self-hosted issuer

@@ -7,6 +7,14 @@
  *                       requests; src/index.ts is never edited.
  *   --layout separate   the app, a gateway worker and an issuer worker, in gateway/ and issuer/.
  *   --auth issuer|oidc  the built-in issuer, or an existing provider (--issuer-url).
+ *   --database postgres|none   the app's database (ctx.db): any Postgres (Neon, Supabase, RDS, your
+ *                       own server), or none. Asked when the project has a Postgres schema. A
+ *                       project on D1 (a SQLite schema) gets its D1 database created and bound
+ *                       as DB, with no question.
+ *   --db-connection hyperdrive|direct   through Cloudflare Hyperdrive (pooled; recommended) or a
+ *                       DATABASE_URL secret. The connection string is never a flag (shell
+ *                       history): it's asked for, hidden, or read from BUILDUO_DATABASE_URL.
+ *                       Migrations in drizzle/ are applied with it (the first one generated).
  *
  * The command runs the wrangler steps itself after one confirmation (--yes skips it). Choices are
  * recorded in builduo.self-host.json (no secrets), so a re-run proposes the same answers, sets
@@ -20,6 +28,7 @@ import { applyEdits, modify, parse as parseJsonc } from "jsonc-parser";
 import { CliError } from "./errors.mjs";
 import { createPrompter, interactive } from "./prompt.mjs";
 import { deployedUrl, secretNames, wrangler } from "./wrangler.mjs";
+import { projectDatabase } from "./database.mjs";
 
 export const STATE_FILE = "builduo.self-host.json";
 const GENERATED_MARK = "builduo-self-host-hash:";
@@ -59,7 +68,9 @@ function readProject(dir) {
   const text = fs.readFileSync(path.join(dir, config), "utf8");
   const parsed = parseJsonc(text, [], { allowTrailingComma: true });
   if (!parsed?.name) throw new CliError(`${config} has no "name".`);
-  return { pkg, deps, configFile: config, text, config: parsed, name: parsed.name };
+  const kind = projectDatabase(dir);
+  const hasSchema = !!kind && fs.existsSync(path.join(dir, "drizzle.config.ts"));
+  return { pkg, deps, configFile: config, text, config: parsed, name: parsed.name, hasSchema, kind };
 }
 
 function readState(dir) {
@@ -92,6 +103,16 @@ const AUTHS = [
   { value: "issuer", label: "issuer: built-in sign-in by email link (@builduo/issuer), no identity provider needed (recommended)" },
   { value: "oidc", label: "oidc: an OpenID provider you already have (Okta, Auth0, Keycloak, …)" },
 ];
+
+const DATABASES = [
+  { value: "postgres", label: "postgres: a Postgres database: Neon (free tier at neon.com), Supabase, RDS or your own server (recommended)" },
+  { value: "none", label: "none: the app doesn't store data (no ctx.db)" },
+];
+const CONNECTIONS = [
+  { value: "hyperdrive", label: "hyperdrive: through Cloudflare Hyperdrive, which pools connections near your database; faster from Workers (recommended)" },
+  { value: "direct", label: "direct: the worker connects with a DATABASE_URL secret" },
+];
+const POSTGRES_URL = /^postgres(ql)?:\/\/[^\s]+$/i;
 
 async function gather(project, state, flags) {
   const ask = interactive() ? createPrompter() : null;
@@ -151,6 +172,39 @@ async function gather(project, state, flags) {
       if (!a.mailFrom && !missing.some((m) => m.startsWith("--mail-from"))) missing.push("--mail-from sign-in@yourdomain.com");
     }
     a.appName = await text("app-name", state?.appName, "The name people see when signing in", { fallback: project.pkg.name ?? project.name });
+
+    // The app's database. No schema, no question (unless --database says otherwise)
+    const recordedDb = state?.database;
+    // A project on D1 has its database decided by its code: no question
+    const isD1 = project.kind === "d1";
+    if (isD1 && flags.database !== undefined && flags.database !== "d1" && flags.database !== "none") {
+      throw new CliError("This project's schema is SQLite (Cloudflare D1), so its database is D1. To use Postgres, move the schema to pg-core first.");
+    }
+    if (!isD1 && flags.database === "d1") {
+      throw new CliError("--database d1 needs a SQLite schema (sqliteTable, dialect \"sqlite\"): start one with `npm create builduo-app -- --database d1`.");
+    }
+    // null: not asked (no schema, nothing recorded), so nothing is recorded either
+    a.database = isD1 ? (flags.database === "none" ? "none" : "d1") :
+      flags.database !== undefined || recordedDb || project.hasSchema
+        ? await pick("database", recordedDb?.kind, DATABASES, "Where does the app keep its data (ctx.db)?", "postgres")
+        : null;
+    a.connection = null;
+    a.databaseUrl = "";
+    if (a.database === "postgres") {
+      a.connection = await pick("db-connection", recordedDb?.kind === "postgres" ? recordedDb.connection : undefined, CONNECTIONS, "How should the worker reach it?", "hyperdrive");
+      const firstTime = !(recordedDb?.kind === "postgres" && recordedDb.connection === a.connection);
+      const fromEnv = (process.env.BUILDUO_DATABASE_URL ?? "").trim();
+      if (fromEnv) a.databaseUrl = fromEnv;
+      else if (ask) {
+        a.databaseUrl = await ask.secret(
+          firstTime
+            ? "The database's connection string, postgres://user:password@host/db (hidden; stored in Cloudflare, not in this project)"
+            : "The database's connection string, to apply new migrations (hidden; Enter to skip)",
+        );
+      }
+      if (a.databaseUrl && !POSTGRES_URL.test(a.databaseUrl)) throw new CliError("The connection string must start with postgres:// or postgresql://");
+      if (firstTime && !a.databaseUrl) missing.push("BUILDUO_DATABASE_URL=postgres://… in the environment (the connection string; never a flag)");
+    }
     if (missing.length) {
       throw new CliError(`Missing settings (no terminal to ask in). Pass:\n${missing.map((m) => `  ${m}`).join("\n")}`);
     }
@@ -296,6 +350,25 @@ function separateFiles(project, a, ctx) {
   return files;
 }
 
+/** The app's wrangler.jsonc text with its Hyperdrive binding (comments kept). */
+function withHyperdrive(text, id) {
+  const fmt = { formattingOptions: { insertSpaces: true, tabSize: 2 } };
+  const current = parseJsonc(text, [], { allowTrailingComma: true });
+  const list = current.hyperdrive ?? [];
+  const i = list.findIndex((h) => h.binding === "HYPERDRIVE");
+  return applyEdits(text, modify(text, ["hyperdrive", i < 0 ? list.length : i], { binding: "HYPERDRIVE", id }, fmt));
+}
+
+/** The app's wrangler.jsonc text with its D1 database bound as DB (comments kept; other fields of the entry kept). */
+function withD1(text, name, id) {
+  const fmt = { formattingOptions: { insertSpaces: true, tabSize: 2 } };
+  const current = parseJsonc(text, [], { allowTrailingComma: true });
+  const list = current.d1_databases ?? [];
+  const i = list.findIndex((d) => d.binding === "DB");
+  const entry = { migrations_dir: "drizzle", ...(i < 0 ? {} : list[i]), binding: "DB", database_name: name, database_id: id };
+  return applyEdits(text, modify(text, ["d1_databases", i < 0 ? list.length : i], entry, fmt));
+}
+
 /** The app's wrangler.jsonc with the single layout's main, vars and bindings (comments kept). */
 function singleConfig(project, a, ctx, entry) {
   let text = project.text;
@@ -319,6 +392,8 @@ function singleConfig(project, a, ctx, entry) {
     const routes = current.routes ?? [];
     if (!routes.some((r) => (typeof r === "string" ? r : r.pattern) === host)) set(["routes", routes.length], { pattern: host, custom_domain: true });
   }
+  if (ctx.hyperdriveId) text = withHyperdrive(text, ctx.hyperdriveId);
+  if (ctx.appDatabaseId) text = withD1(text, ctx.names.appDatabase, ctx.appDatabaseId);
   return text;
 }
 
@@ -336,6 +411,31 @@ async function installPackages(dir, names) {
   const [cmd, args] = packageManager(dir);
   const r = spawnSync(cmd, [...args, ...names], { cwd: dir, stdio: "inherit", shell: process.platform === "win32" });
   if (r.status !== 0) throw new CliError(`Installing ${names.join(", ")} failed. Install them yourself, then run \`builduo self-host\` again.`);
+}
+
+function drizzleKitCommand(dir) {
+  if (process.env.BUILDUO_DRIZZLE_KIT) return { cmd: process.execPath, args: [process.env.BUILDUO_DRIZZLE_KIT] };
+  const local = path.join(dir, "node_modules", ".bin", process.platform === "win32" ? "drizzle-kit.cmd" : "drizzle-kit");
+  if (fs.existsSync(local)) return { cmd: local, args: [] };
+  return { cmd: process.platform === "win32" ? "npx.cmd" : "npx", args: ["--yes", "drizzle-kit"] };
+}
+
+/** `drizzle-kit <args>` in the project; the connection string goes in the environment, never argv. */
+async function drizzleKit(dir, args, databaseUrl) {
+  const { spawnSync } = await import("node:child_process");
+  const { cmd, args: base } = drizzleKitCommand(dir);
+  const env = { ...process.env, ...(databaseUrl ? { DATABASE_URL: databaseUrl } : {}) };
+  const r = spawnSync(cmd, [...base, ...args], { cwd: dir, encoding: "utf8", env });
+  if (r.status !== 0) throw new CliError(`\`drizzle-kit ${args.join(" ")}\` failed:\n${(r.stderr || r.stdout || "").trim().slice(-2000)}`);
+  return r.stdout ?? "";
+}
+
+/** Whether the installed @builduo/framework reads HYPERDRIVE and D1 bindings (0.3.0 and later). Unknown counts as yes. */
+function frameworkReadsBindings(dir) {
+  const p = path.join(dir, "node_modules", "@builduo", "framework", "package.json");
+  if (!fs.existsSync(p)) return true;
+  const [major, minor] = String(JSON.parse(fs.readFileSync(p, "utf8")).version ?? "0.0.0").split(/[.-]/).map(Number);
+  return major > 0 || minor >= 3;
 }
 
 const newGatewaySecret = () => crypto.randomBytes(32).toString("base64url");
@@ -388,7 +488,7 @@ async function run(dir, project, state, a, ask, flags, log) {
     );
   }
 
-  const names = { gateway: `${project.name}-gateway`, issuer: `${project.name}-issuer`, database: `${project.name}-issuer` };
+  const names = { gateway: `${project.name}-gateway`, issuer: `${project.name}-issuer`, database: `${project.name}-issuer`, hyperdrive: `${project.name}-db`, appDatabase: `${project.name}-db` };
   const appMain = a.layout === "single" && sameLayout && state.app?.main ? state.app.main : project.config.main;
   const entry = path.posix.normalize(appMain) === "src/worker.ts" ? "src/self-host-worker.ts" : "src/worker.ts";
   if (a.layout === "single") {
@@ -401,6 +501,17 @@ async function run(dir, project, state, a, ask, flags, log) {
   const ctx = {
     names,
     databaseId: sameLayout && state.issuer?.databaseId ? state.issuer.databaseId : null,
+    hyperdriveId: a.connection === "hyperdrive" && state?.database?.connection === "hyperdrive" ? state.database.hyperdriveId : null,
+    // An app on D1: the recorded database, or one already in wrangler.jsonc ("local" is the template's placeholder)
+    appDatabaseId:
+      a.database !== "d1"
+        ? null
+        : state?.database?.kind === "d1"
+          ? state.database.databaseId
+          : (() => {
+              const bound = (project.config.d1_databases ?? []).find((d) => d.binding === "DB");
+              return bound?.database_id && bound.database_id !== "local" ? bound.database_id : null;
+            })(),
     appUrl: a.customUrl || (sameLayout ? state.appUrl : null) || null,
     issuerUrl: a.auth === "oidc" ? a.issuerUrl : a.layout === "single" ? null : a.customIssuerUrl || (sameLayout && state.auth === "issuer" ? state.issuerUrl : null) || null,
     generated: [],
@@ -419,6 +530,63 @@ async function run(dir, project, state, a, ask, flags, log) {
       const m = /"?database_id"?\s*[:=]\s*"([0-9a-zA-Z-]+)"/.exec(out);
       if (!m) throw new CliError(`Couldn't read the database id from \`wrangler d1 create\`:\n${out.slice(-800)}`);
       ctx.databaseId = m[1];
+    });
+  }
+
+  if (a.connection === "hyperdrive" && !frameworkReadsBindings(dir)) {
+    throw new CliError("Hyperdrive needs @builduo/framework 0.3.0 or later (it reads the HYPERDRIVE binding). Update it, or pass --db-connection direct.");
+  }
+  if (a.database === "d1" && !frameworkReadsBindings(dir)) {
+    throw new CliError("An app on D1 needs @builduo/framework 0.3.0 or later (it reads the DB binding). Update it first.");
+  }
+  if (a.connection === "hyperdrive" && !ctx.hyperdriveId) {
+    account(`Create the Hyperdrive config ${names.hyperdrive} in front of the app's database`, () => {
+      const out = wrangler(dir, ["hyperdrive", "create", names.hyperdrive, `--connection-string=${a.databaseUrl}`]).stdout;
+      const m = /Created new Hyperdrive \w+ config: ([0-9a-f-]+)/i.exec(out) ?? /"id"\s*:\s*"([0-9a-f-]+)"/i.exec(out);
+      if (!m) throw new CliError(`Couldn't read the Hyperdrive id from \`wrangler hyperdrive create\`:\n${out.slice(-800)}`);
+      ctx.hyperdriveId = m[1];
+    });
+  }
+  if (a.connection === "hyperdrive" && a.layout === "separate") {
+    // The single layout's config write adds it with the rest
+    local("Bind Hyperdrive as HYPERDRIVE in wrangler.jsonc", () => {
+      const rel = project.configFile;
+      writeIfChanged(dir, rel, withHyperdrive(fs.readFileSync(path.join(dir, rel), "utf8"), ctx.hyperdriveId), ctx.generated);
+    });
+  }
+  if (a.database === "d1") {
+    const bound = (project.config.d1_databases ?? []).find((d) => d.binding === "DB");
+    if (bound?.database_name && bound.database_id && bound.database_id !== "local") names.appDatabase = bound.database_name;
+    if (!ctx.appDatabaseId) {
+      account(`Create the D1 database ${names.appDatabase} (the app's data, ctx.db)`, () => {
+        const out = wrangler(dir, ["d1", "create", names.appDatabase]).stdout;
+        const m = /"?database_id"?\s*[:=]\s*"([0-9a-zA-Z-]+)"/.exec(out);
+        if (!m) throw new CliError(`Couldn't read the database id from \`wrangler d1 create\`:\n${out.slice(-800)}`);
+        ctx.appDatabaseId = m[1];
+      });
+    }
+    local(`Bind it as DB in ${project.configFile}`, () => {
+      const rel = project.configFile;
+      writeIfChanged(dir, rel, withD1(fs.readFileSync(path.join(dir, rel), "utf8"), names.appDatabase, ctx.appDatabaseId), ctx.generated);
+    });
+    const journal = path.join(dir, "drizzle", "meta", "_journal.json");
+    if (!fs.existsSync(journal)) {
+      local("Generate the first migration from src/db/schema.ts (drizzle-kit generate, into drizzle/)", async () => {
+        await drizzleKit(dir, ["generate"]);
+      });
+    }
+    account("Apply the app's migrations in drizzle/ to its D1 database", () => wrangler(dir, ["d1", "migrations", "apply", "DB", "--remote"]));
+  }
+  if (a.database === "postgres" && a.databaseUrl) {
+    const journal = path.join(dir, "drizzle", "meta", "_journal.json");
+    if (project.hasSchema && !fs.existsSync(journal)) {
+      local("Generate the first migration from src/db/schema.ts (drizzle-kit generate, into drizzle/)", async () => {
+        await drizzleKit(dir, ["generate"]);
+      });
+    }
+    account("Apply the app's migrations in drizzle/ to its database (drizzle-kit migrate)", async () => {
+      if (!fs.existsSync(journal)) return log("  (no migrations in drizzle/; nothing to apply)");
+      await drizzleKit(dir, ["migrate"], a.databaseUrl);
     });
   }
 
@@ -473,7 +641,12 @@ async function run(dir, project, state, a, ask, flags, log) {
   }
 
   const printed = [];
-  account("Set the secrets that aren't set yet (BUILDUO_GATEWAY_SECRET, ISSUER_SIGNING_KEY)", async () => {
+  const secretList = ["BUILDUO_GATEWAY_SECRET", ...(a.auth === "issuer" ? ["ISSUER_SIGNING_KEY"] : []), ...(a.connection === "direct" ? ["DATABASE_URL"] : [])];
+  account(`Set the secrets that aren't set yet (${secretList.join(", ")})`, async () => {
+    if (a.connection === "direct" && a.databaseUrl && !secretNames(dir, cfg("app")).has("DATABASE_URL")) {
+      // Never printed, not even with --print-secrets: it's the developer's own
+      wrangler(dir, ["secret", "put", "DATABASE_URL"], { config: cfg("app"), input: a.databaseUrl });
+    }
     const holders = a.layout === "single" ? ["app"] : ["app", "gateway"];
     const lacking = holders.filter((w) => !secretNames(dir, cfg(w)).has("BUILDUO_GATEWAY_SECRET"));
     if (lacking.length) {
@@ -500,7 +673,15 @@ async function run(dir, project, state, a, ask, flags, log) {
   }
 
   // One confirmation before anything changes the Cloudflare account
-  log(`\nbuilduo self-host: ${a.layout} layout, ${a.auth === "issuer" ? "built-in sign-in (@builduo/issuer)" : `your OpenID provider (${a.issuerUrl})`}`);
+  const dbLine =
+    a.database === "postgres"
+      ? `, Postgres ${a.connection === "hyperdrive" ? "through Hyperdrive" : "with a DATABASE_URL secret"}`
+      : a.database === "d1"
+        ? ", Cloudflare D1"
+        : a.database === "none"
+          ? ", no database"
+          : "";
+  log(`\nbuilduo self-host: ${a.layout} layout, ${a.auth === "issuer" ? "built-in sign-in (@builduo/issuer)" : `your OpenID provider (${a.issuerUrl})`}${dbLine}`);
   steps.forEach((s, i) => log(`  ${i + 1}. ${s.label}`));
   if (steps.some((s) => s.account) && !flags.yes) {
     if (!ask) throw new CliError("These steps change your Cloudflare account. Re-run with --yes to confirm.");
@@ -533,6 +714,16 @@ async function run(dir, project, state, a, ask, flags, log) {
         }
       : {}),
     appName: a.appName,
+    ...(a.database
+      ? {
+          database:
+            a.database === "postgres"
+              ? { kind: "postgres", connection: a.connection, ...(a.connection === "hyperdrive" ? { hyperdriveId: ctx.hyperdriveId } : {}) }
+              : a.database === "d1"
+                ? { kind: "d1", name: names.appDatabase, databaseId: ctx.appDatabaseId }
+                : { kind: "none" },
+        }
+      : {}),
   };
   writeIfChanged(dir, STATE_FILE, `${JSON.stringify(record, null, 2)}\n`, ctx.generated);
 
@@ -542,6 +733,10 @@ async function run(dir, project, state, a, ask, flags, log) {
     log(
       `\nNote: sign-in runs at ${issuerUrl}. That URL is in every token and ties your users to it: changing it later signs everyone out, and another provider can only import your users under it. A custom domain you control is safer (--${a.layout === "single" ? "app-url" : "issuer-url"} https://… with --force).`,
     );
+  }
+  if (a.database === "postgres" && !a.databaseUrl) log("No connection string given, so no migrations were applied. Run again with BUILDUO_DATABASE_URL set (or answer the question) to apply new ones.");
+  if (a.connection === "hyperdrive") {
+    log(`The app reaches its database through Hyperdrive (${names.hyperdrive}). For \`builduo dev\`, put a local DATABASE_URL in .dev.vars: it stands in for Hyperdrive locally.`);
   }
   if (a.auth === "issuer") log(`Sign-in links come from ${a.mailFrom}; its domain must be onboarded to Cloudflare Email Service (dashboard → Email Service).`);
   if (a.auth === "oidc") {
@@ -578,6 +773,23 @@ async function check(dir, flags, log) {
   }
 
   const wanted = state.layout === "single" ? { app: ["BUILDUO_GATEWAY_SECRET", ...(state.auth === "issuer" ? ["ISSUER_SIGNING_KEY"] : [])] } : { app: ["BUILDUO_GATEWAY_SECRET"], gateway: ["BUILDUO_GATEWAY_SECRET"], ...(state.auth === "issuer" ? { issuer: ["ISSUER_SIGNING_KEY"] } : {}) };
+  if (state.database?.connection === "direct") wanted.app.push("DATABASE_URL");
+  if (state.database?.kind === "d1") {
+    const r = wrangler(dir, ["d1", "info", state.database.name, "--json"], { allowFailure: true });
+    if (r.ok) ok(`the D1 database ${state.database.name} exists`);
+    else problems.push(`the D1 database ${state.database.name} isn't in the account; re-run \`builduo self-host\``);
+    const config = parseJsonc(fs.readFileSync(path.join(dir, readProject(dir).configFile), "utf8"), [], { allowTrailingComma: true });
+    if ((config.d1_databases ?? []).some((d) => d.binding === "DB" && d.database_id === state.database.databaseId)) ok("wrangler.jsonc binds it as DB");
+    else problems.push("wrangler.jsonc doesn't bind the recorded D1 database as DB; re-run `builduo self-host`");
+  }
+  if (state.database?.connection === "hyperdrive") {
+    const r = wrangler(dir, ["hyperdrive", "get", state.database.hyperdriveId], { allowFailure: true });
+    if (r.ok) ok(`Hyperdrive ${state.database.hyperdriveId} exists`);
+    else problems.push(`Hyperdrive ${state.database.hyperdriveId} isn't in the account; re-run \`builduo self-host\``);
+    const config = parseJsonc(fs.readFileSync(path.join(dir, readProject(dir).configFile), "utf8"), [], { allowTrailingComma: true });
+    if ((config.hyperdrive ?? []).some((h) => h.binding === "HYPERDRIVE" && h.id === state.database.hyperdriveId)) ok("wrangler.jsonc binds it as HYPERDRIVE");
+    else problems.push("wrangler.jsonc doesn't bind the recorded Hyperdrive as HYPERDRIVE; re-run `builduo self-host`");
+  }
   for (const [w, list] of Object.entries(wanted)) {
     const have = secretNames(dir, cfg(w));
     const lacking = list.filter((s) => !have.has(s));
