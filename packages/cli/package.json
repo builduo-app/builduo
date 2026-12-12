@@ -1,6 +1,6 @@
 {
   "name": "@builduo/cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "builduo: develop Builduo MCP servers locally, host them on Builduo, or self-host them on Cloudflare",
   "license": "Apache-2.0",
   "repository": {
