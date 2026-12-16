@@ -36,6 +36,7 @@ test("creates a named invoice-tracker project that type-checks", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
   assert.equal(pkg.name, "my-invoices");
   assert.match(pkg.dependencies["@builduo/framework"], /^\^0\./, "a semver range, not a workspace link");
+  assert.equal(pkg.scripts.deploy, "builduo deploy");
   assert.match(fs.readFileSync(path.join(dir, "wrangler.jsonc"), "utf8"), /"name": "my-invoices"/);
   assert.match(fs.readFileSync(path.join(dir, "src/app.config.ts"), "utf8"), /name: "my-invoices"/);
   // Pages: a home page route, and public/ served as the pages' static files
@@ -71,6 +72,7 @@ test("--database d1: a SQLite schema on D1 that type-checks, with its first migr
   for (const dep of ["postgres", "@builduo/node", "dotenv"]) assert.equal(pkg.dependencies[dep] ?? pkg.devDependencies[dep], undefined, dep);
   assert.equal(pkg.scripts["db:generate"], "drizzle-kit generate");
   assert.equal(pkg.scripts["db:push"], undefined);
+  assert.equal(pkg.scripts.deploy, "builduo self-host", "Builduo doesn't host D1 apps");
 
   fs.symlinkSync(path.join(V2, "node_modules"), path.join(dir, "node_modules"));
   const tsc = spawnSync(TSC, ["--noEmit", "-p", dir], { encoding: "utf8" });

@@ -18,7 +18,8 @@ const DATABASES = ["postgres", "d1"];
 /** package.json changes for an app on D1: no Postgres driver, no Node runtime for its tests. */
 const D1_PACKAGE = {
   drop: ["postgres", "@builduo/node", "dotenv"],
-  scripts: { "db:push": undefined, "db:generate": "drizzle-kit generate" },
+  // Builduo hosts Postgres apps only, so a D1 app deploys to your own Cloudflare account
+  scripts: { "db:push": undefined, "db:generate": "drizzle-kit generate", deploy: "builduo self-host" },
 };
 const DEFAULT_TEMPLATE = "invoice-tracker";
 /** npm drops dotfiles like .gitignore from packages, so templates store them without the dot. */
