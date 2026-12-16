@@ -7,7 +7,10 @@
     "types": ["@cloudflare/workers-types", "node"],
     "strict": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // The tests load the invoice template, whose pages use Hono's JSX
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx"
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }
