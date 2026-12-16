@@ -1,5 +1,11 @@
 # create-builduo-app
 
+## 0.3.1
+
+### Patch Changes
+
+- 327f15c: Apps created with `--database d1` get `"deploy": "builduo self-host"`: Builduo hosts Postgres apps only, so `builduo deploy` refused them.
+
 ## 0.3.0
 
 ### Minor Changes
