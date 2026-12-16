@@ -45,6 +45,8 @@ export default defineTools([
 
   // The project's own local settings still reach the worker
   fs.writeFileSync(path.join(dir, ".dev.vars"), 'MY_KEY="from-dev-vars"\nBUILDUO_CONNECTED="true"\n');
+  // A static page in public/
+  fs.writeFileSync(path.join(dir, "public", "index.html"), "<!doctype html><title>Home</title><h1>Hello from public</h1>\n");
 
   const port = await freePort();
   const child = spawn(process.execPath, [BIN, "dev", "--port", String(port), "--user-email", "ana@example.com"], {
@@ -82,6 +84,12 @@ export default defineTools([
     assert.match(result.user.id, /^ps_dev/);
     assert.equal(result.tenant.id, "dev-tenant");
     assert.equal(result.myKey, "from-dev-vars");
+
+    // Static pages are served from public/, with no sign-in
+    const page = await fetch(`http://127.0.0.1:${port}/`);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-type") ?? "", /text\/html/);
+    assert.match(await page.text(), /Hello from public/);
 
     // The dev gateway secret is passed in a private file, never on a command line
     const ps = spawnSync("ps", ["-ax", "-o", "args"], { encoding: "utf8" }).stdout;

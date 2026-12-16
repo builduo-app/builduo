@@ -14,8 +14,9 @@
  * database when its tools store data.
  */
 
-import type { ModuleConfig } from "@builduo/framework";
+import type { ModuleConfig, PageDefinition } from "@builduo/framework";
 import tools from "./tools.js";
+import pages from "./pages.js";
 
 // ── Module Imports ──────────────────────────────────────────────────
 // Each module is imported here and listed in the modules array below.
@@ -29,6 +30,9 @@ export interface AppConfig {
 
   /** Modules to register with the framework */
   modules: ModuleConfig[];
+
+  /** Public HTML pages (page({...}) in src/pages.tsx), outside /api and /mcp */
+  pages: PageDefinition[];
 
   /** Feature flags — toggle entire subsystems on/off */
   features: {
@@ -52,6 +56,8 @@ const config: AppConfig = {
   name: "my-builduo-app",
 
   modules,
+
+  pages,
 
   features,
 };

@@ -38,6 +38,10 @@ test("creates a named invoice-tracker project that type-checks", () => {
   assert.match(pkg.dependencies["@builduo/framework"], /^\^0\./, "a semver range, not a workspace link");
   assert.match(fs.readFileSync(path.join(dir, "wrangler.jsonc"), "utf8"), /"name": "my-invoices"/);
   assert.match(fs.readFileSync(path.join(dir, "src/app.config.ts"), "utf8"), /name: "my-invoices"/);
+  // Pages: a home page route, and public/ served as the pages' static files
+  assert.match(fs.readFileSync(path.join(dir, "src", "pages.tsx"), "utf8"), /page\(\{\s*path: "\/"/);
+  assert.ok(fs.existsSync(path.join(dir, "public", "style.css")));
+  assert.match(fs.readFileSync(path.join(dir, "wrangler.jsonc"), "utf8"), /"assets": \{ "directory": "\.\/public"/);
 
   // Type-check against the workspace's dependencies (the packed-install check is in the publish test)
   fs.symlinkSync(path.join(V2, "node_modules"), path.join(dir, "node_modules"));

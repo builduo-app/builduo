@@ -62,6 +62,8 @@ export type {
 
 // tool() shorthand (plan 3.1)
 export { tool, route, defineTools } from "./tool.js";
+export { page, isReservedPagePath, RESERVED_PAGE_PATHS } from "./page.js";
+export type { PageOptions, PageDefinition, PageContext, PageMethod } from "./page.js";
 export type { ToolOptions, ToolUi, DefineToolsOptions, RouteOptions, RouteSpec } from "./tool.js";
 
 // Service Context Factory

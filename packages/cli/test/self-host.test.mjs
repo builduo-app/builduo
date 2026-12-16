@@ -640,3 +640,19 @@ test("--check verifies an app's D1 database and its binding", async () => {
     await site.close();
   }
 });
+
+// ── Static pages ─────────────────────────────────────────────────
+
+test("static files at the app's own paths are refused before anything runs; pages elsewhere are fine", async () => {
+  const withAssets = WRANGLER.replace('"compatibility_flags": ["nodejs_compat_v2"]', '"compatibility_flags": ["nodejs_compat_v2"],\n  "assets": { "directory": "./public", "binding": "ASSETS" }');
+  const bad = project({ wranglerText: withAssets, files: { "public/index.html": "<h1>hi</h1>", "public/api/data.json": "{}", "public/sign-in.html": "x", "public/.well-known/x.txt": "x" } });
+  const res = await run(["self-host", "--layout", "single", ...OIDC_FLAGS], { cwd: bad.cwd, env: bad.env });
+  assert.equal(res.code, 1);
+  assert.match(res.stderr, /Static pages can't use the app's own paths/);
+  assert.match(res.stderr, /public\/\.well-known\/x\.txt\n\s+public\/api\/data\.json\n\s+public\/sign-in\.html/);
+  assert.doesNotMatch(res.stderr, /public\/index\.html/);
+  assert.equal(fs.existsSync(bad.env.FAKE_WRANGLER_STATE), false);
+
+  const good = project({ wranglerText: withAssets, files: { "public/index.html": "<h1>hi</h1>", "public/play/index.html": "x", "public/.assetsignore": "# nothing" } });
+  assert.equal((await run(["self-host", "--layout", "single", ...OIDC_FLAGS], { cwd: good.cwd, env: good.env })).code, 0);
+});

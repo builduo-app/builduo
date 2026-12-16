@@ -92,6 +92,30 @@ function writeIfChanged(dir, rel, content, written) {
   written.push(rel);
 }
 
+/** The app's own paths: static files there would shadow the app, the gateway or sign-in. */
+const RESERVED_PAGE_PATHS = [/^\/mcp(\/|$)/, /^\/api(\/|$)/, /^\/openapi\.json$/, /^\/doc$/, /^\/\.well-known(\/|$)/, /^\/oauth(\/|$)/, /^\/sign-in(\/|\.html$|$)/, /^\/sign-out(\/|\.html$|$)/, /^\/__/];
+
+/** Files in the project's static assets folder at the app's own paths, as project paths. */
+export function assetClashes(dir, config) {
+  const rel = config?.assets?.directory;
+  if (!rel) return [];
+  const root = path.join(dir, rel);
+  if (!fs.existsSync(root)) return [];
+  const out = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const abs = path.join(d, e.name);
+      if (e.isDirectory()) walk(abs);
+      else if (e.name !== ".assetsignore") {
+        const url = `/${path.relative(root, abs).split(path.sep).join("/")}`;
+        if (RESERVED_PAGE_PATHS.some((re) => re.test(url))) out.push(path.posix.join(String(rel).replace(/^\.\//, ""), url.slice(1)));
+      }
+    }
+  };
+  walk(root);
+  return out.sort();
+}
+
 // ── Answers ───────────────────────────────────────────────────────
 
 const LAYOUT_QUESTION = "Where should sign-in and the gateway run?";
@@ -473,6 +497,10 @@ export async function selfHost(dir, flags = {}, log = console.log) {
 
 async function run(dir, project, state, a, ask, flags, log) {
   // Guards that --yes never skips
+  const clashes = assetClashes(dir, project.config);
+  if (clashes.length) {
+    throw new CliError(`Static pages can't use the app's own paths (/mcp, /api, /openapi.json, /doc, /.well-known, /oauth, /sign-in, /sign-out, /__…). Move or rename:\n${clashes.map((c) => `  ${c}`).join("\n")}`);
+  }
   if (state && state.layout !== a.layout && !flags.force) {
     throw new CliError(
       `This project is self-hosted with the ${state.layout} layout. Changing to ${a.layout} changes the issuer URL, which signs everyone out and starts new sessions (unless both layouts sit behind the same custom domain). Pass --force to change it anyway.`,

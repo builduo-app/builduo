@@ -1,3 +1,4 @@
+import type { PageDefinition } from "./page.js";
 import { z } from "zod";
 import { Hono } from "hono";
 import type { MiddlewareHandler, Context } from "hono";
@@ -48,6 +49,9 @@ export interface AppBuilderConfig {
   /** Feature flags */
   features: AppFeatures;
 
+  /** The app's pages (`page({...})`): public HTML routes outside /api and /mcp. */
+  pages?: PageDefinition[];
+
   /** Hono renderer middleware (e.g. jsxRenderer), applied globally if provided. */
   renderer?: MiddlewareHandler;
 
@@ -91,6 +95,14 @@ export interface BuiltApp {
 export class AppBuilder {
   build(config: AppBuilderConfig): BuiltApp {
     const { modules, features, renderer, globalMiddleware } = config;
+    const pages = config.pages ?? [];
+    const seenPages = new Set<string>();
+    for (const p of pages) {
+      if (p?.kind !== "page") throw new Error("pages: every entry must come from page({...})");
+      const key = `${p.method} ${p.path}`;
+      if (seenPages.has(key)) throw new Error(`pages: ${key} is defined twice`);
+      seenPages.add(key);
+    }
 
     // ── Module Registry ───────────────────────────────────────────
 
@@ -320,6 +332,21 @@ export class AppBuilder {
     };
     app.get("/openapi.json", serveDocument);
     app.get("/doc", serveDocument);
+
+    // ── Pages (public HTML; the gateway signs no one in here) ─────
+
+    for (const p of pages) {
+      app.on(p.method, p.path, async (c) => {
+        // Pages are public: whatever reached here carries no caller (the gateway strips identity)
+        const env = c.env as CloudflareBindings;
+        const ctx = createServiceContext(env, c.executionCtx as ExecutionContext, {
+          db: ((c as any).get("db") as DrizzleClient | null) ?? null,
+          request: c.req.raw,
+          builduoConnected: connected(env),
+        });
+        return p.handler(c, ctx);
+      });
+    }
 
     // ── Queue Job Dispatch ────────────────────────────────────────
 

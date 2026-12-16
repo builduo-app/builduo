@@ -18,12 +18,9 @@ const { app, scheduled, queue } = new AppBuilder().build({
   name: appConfig.name,
   modules: appConfig.modules,
   features: appConfig.features,
+  pages: appConfig.pages,
   renderer,
 });
-
-// ── Landing Page ────────────────────────────────────────────────────
-
-app.get("/", (c) => c.render(<h1>Hello!</h1>));
 
 // ── Worker Exports ──────────────────────────────────────────────────
 

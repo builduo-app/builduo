@@ -4,5 +4,8 @@
   "name": "invoice-tracker",
   "main": "src/index.ts",
   "compatibility_date": "2025-08-03",
-  "compatibility_flags": ["nodejs_compat_v2"]
+  "compatibility_flags": ["nodejs_compat_v2"],
+  // Static files for the pages (style.css, images, fonts): served as they are, at the app's URL, to
+  // anyone. Pages themselves are routes in src/pages.tsx; see "Pages" in AGENTS.md
+  "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "none" }
 }

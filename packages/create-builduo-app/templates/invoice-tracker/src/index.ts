@@ -8,10 +8,9 @@ import config from "./app.config.js";
 const { app, scheduled, queue } = new AppBuilder().build({
   name: config.name,
   modules: config.modules,
+  pages: config.pages,
   features: config.features,
 });
-
-app.get("/", (c) => c.text(`${config.name}: an MCP server. Connect your client to /mcp.`));
 
 export default {
   fetch: app.fetch,

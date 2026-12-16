@@ -85,3 +85,12 @@ test("the routes serve the same invoices as the tools, to the same person", asyn
   assert.equal((await http("dan", "GET", "/api/invoices")).body.invoices.length, 0);
   assert.equal((await http("cleo", "POST", "/api/invoices", { client: "" })).body.error, "VALIDATION_ERROR");
 });
+
+test("the home page is public HTML", async () => {
+  const res = await app.fetch(new Request("http://localhost/"));
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  const html = await res.text();
+  assert.match(html, /<h1>Invoice tracker<\/h1>/);
+  assert.match(html, /http:\/\/localhost\/mcp/);
+});

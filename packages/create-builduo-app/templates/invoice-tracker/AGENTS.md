@@ -60,8 +60,8 @@ export default defineTools([
 ]);
 ```
 
-`src/app.config.ts` imports this file and lists it in `modules`; you don't need to touch
-`src/index.ts`.
+`src/app.config.ts` imports this file and lists it in `modules` (and the pages in
+`src/pages.tsx`, see "Pages", in `pages`); you don't need to touch `src/index.ts`.
 
 ## `tool({...})` options
 
@@ -353,6 +353,59 @@ person asked for one; if they did, say so and explain what will stop working. Bu
 purpose, only when the person asked: `deploy` or `redeploy` with `allowBreakingApi: true`, or
 `request_change` with `allowBreakingApi: true`; `builduo deploy --allow-breaking-api`; or, for a
 connected repo, a line `builduo: allow-breaking-api` in the commit message.
+## Pages
+
+An app can serve its own web pages: public HTML at the app's URL, rendered by routes in
+`src/pages.tsx` with Hono's JSX. Use them for a landing page, a small game or a public form.
+Anyone can open them (no sign-in), so a page has no `ctx.user` or `ctx.tenant`; pages for
+signed-in people are not supported yet.
+
+```tsx
+import { page } from "@builduo/framework";
+import { desc } from "drizzle-orm";
+import { dishes } from "./db/schema.js";
+
+export default [
+  page({
+    path: "/",
+    handler: async (c, ctx) => {
+      const top = await ctx.db.select().from(dishes).orderBy(desc(dishes.plays)).limit(5);
+      return c.html(
+        <Layout title="Guess the dish">
+          <h1>Guess the dish</h1>
+          <ul>{top.map((d) => <li>{d.name}</li>)}</ul>
+        </Layout>,
+      );
+    },
+  }),
+  page({ path: "/dishes/:slug", handler: (c, ctx) => /* c.req.param("slug") */ c.html(<Layout title="…">…</Layout>) }),
+  page({ path: "/feedback", method: "POST", handler: async (c, ctx) => { const form = await c.req.parseBody(); /* … */ return c.redirect("/thanks"); } }),
+];
+```
+
+- `page({ path, method?, handler(c, ctx) })`: `c` is Hono's context (`c.html`, `c.req.param`,
+  `c.req.query`, `c.req.parseBody`, `c.redirect`); `ctx` has the building blocks (`ctx.db`,
+  `ctx.storage`, `ctx.ai`, `ctx.secrets`…). Read data straight from `ctx`: a page doesn't call
+  the app's own `/api`. `method` is GET (default) or POST, for plain HTML forms.
+- Pages are listed in `pages` in `src/app.config.ts` (the default export of `src/pages.tsx`).
+- A page is public: show only what anyone may see, validate what a form sends, and never treat
+  an id from the page as proof of who someone is.
+- For interactivity, add small client scripts as files in `public/` (`<script type="module"
+  src="/play.js">`); a script that saves something posts to a page or a public `route()`. There is no
+  build step for client code (no bundler, React or Tailwind compile).
+- `public/` holds the pages' static files (`style.css`, images, fonts, scripts), served as they
+  are. Everything there is public: never put secrets or private data in it.
+- The app's own paths can't be pages or static files: `/mcp`, `/api`, `/openapi.json`, `/doc`,
+  `/.well-known`, `/oauth`, `/sign-in`, `/sign-out` and `/__…` (`page()` throws; deploys refuse files).
+- Design: follow `DESIGN.md` at the project root when it exists (the person's design direction:
+  audience, feel, colours, type, references, voice). Keep its colours and fonts as CSS variables in
+  `public/style.css`, which every page's layout links. Without it, ask for the direction before
+  building a page, or use a calm default (system fonts, one accent colour, generous spacing) and
+  write it down in `DESIGN.md`.
+- Build pages mobile-first, with real text contrast, labels on form fields, `alt` on images, and
+  no external scripts or trackers unless the person asked for them.
+- `builduo dev` serves the pages at the local URL it prints, next to `/mcp` and `/api`.
+
 ## Growing beyond one file
 
 `src/tools.ts` can import helpers from other files, and tools can be split into `src/tools/*.ts`

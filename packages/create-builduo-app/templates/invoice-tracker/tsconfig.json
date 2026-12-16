@@ -7,7 +7,10 @@
     "skipLibCheck": true,
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types"],
-    "noEmit": true
+    "noEmit": true,
+    // Pages (src/pages.tsx) use Hono's JSX
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx"
   },
   // The worker's code only; *.config.ts runs under Node
   "include": ["src"]
