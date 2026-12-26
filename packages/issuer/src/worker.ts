@@ -16,6 +16,8 @@
  *   ACCESS_TOKEN_TTL             optional. Seconds; default 3600.
  *   REFRESH_TOKEN_TTL            optional. Seconds; default 2592000 (30 days).
  *   DEV_LOG_LINKS                optional. `true` logs links instead of sending them; localhost ISSUER_URL only.
+ *   GOOGLE_CLIENT_ID             optional, with GOOGLE_CLIENT_SECRET (a secret): also offer "Sign in with
+ *   GOOGLE_CLIENT_SECRET         Google". Redirect URI: `<ISSUER_URL>/sign-in/google/callback`.
  *   ISSUER_DB                    D1 binding, the issuer's own database (migrations in this package).
  *   MAIL                         Cloudflare Email Sending binding (`send_email`).
  */

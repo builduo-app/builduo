@@ -11,6 +11,7 @@ import { revokeStatements, USERS_SQL } from '../../cli/src/issuer.mjs';
 // @ts-expect-error the CLI is plain JavaScript
 import { ISSUER_PATHS as CLI_ISSUER_PATHS } from '../../cli/src/self-host.mjs';
 import { USER_ID_PATTERN } from '../src/util.js';
+import { esc, type IssuerPages } from '../src/pages.js';
 import {
 	allow,
 	APP_URL,
@@ -41,7 +42,7 @@ beforeAll(async () => {
 });
 afterAll(() => dispose());
 beforeEach(async () => {
-	for (const table of ['rate_limits', 'refresh_tokens', 'grants', 'authorization_codes', 'consents', 'sessions', 'login_links', 'auth_requests', 'clients', 'users']) {
+	for (const table of ['rate_limits', 'refresh_tokens', 'grants', 'authorization_codes', 'consents', 'sessions', 'login_links', 'google_sign_ins', 'auth_requests', 'clients', 'users']) {
 		await db.prepare(`DELETE FROM ${table}`).run();
 	}
 	t = await testIssuer(db);
@@ -85,6 +86,10 @@ describe('refusing to start', () => {
 		expect((await start({ sendMail: undefined })).body.error_description).toMatch(/MAIL/);
 		expect((await start({ resources: [] })).body.error_description).toMatch(/RESOURCES/);
 		expect((await start({ issuerUrl: `${ISSUER_URL}/` })).body.error_description).toMatch(/slash/);
+	});
+
+	it('with a csp that sets frame-ancestors (it would beat the forced none)', async () => {
+		expect((await start({ csp: "default-src 'self'; frame-ancestors *" })).body.error_description).toMatch(/frame-ancestors/);
 	});
 });
 
@@ -485,6 +490,80 @@ describe('sign-in abuse cases', () => {
 		await browser.get('/sign-out');
 		const { challenge } = await pkce();
 		expect((await browser.get(authorizeUrl({ client_id: client.client_id, code_challenge: challenge }))).headers.get('location')).toMatch(/^\/sign-in/);
+	});
+});
+
+describe('custom pages', () => {
+	const doc = (tag: string, body = '') => `<!doctype html><title>${tag}</title><h1>${tag}</h1>${body}`;
+	const pages: IssuerPages = {
+		signIn: (v) =>
+			doc(
+				'my sign-in',
+				`<form method="post" action="/sign-in"><input type="hidden" name="csrf" value="${esc(v.csrf)}">${v.requestId ? `<input type="hidden" name="request" value="${esc(v.requestId)}">` : ''}<input name="email">${v.error ? `<p>${esc(v.error)}</p>` : ''}</form>`,
+			),
+		checkInbox: (v) => doc('my inbox', esc(v.email)),
+		consent: (v) => doc('my consent', `<input type="hidden" name="csrf" value="${esc(v.csrf)}"><input type="hidden" name="request" value="${esc(v.requestId)}">`),
+		message: (v) => doc('my message', esc(v.title)),
+		mail: (v) => ({ subject: `Your ${v.appName} link`, text: v.link, html: `<a href="${esc(v.link)}">go</a>` }),
+	};
+	const DEFAULT_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+
+	it('runs the whole flow on custom pages and mail, keeping status codes and security headers', async () => {
+		const c = await testIssuer(db, { pages });
+		const seen: Response[] = [];
+		const browser = new Browser(async (r) => {
+			const res = await c.issuer.fetch(r);
+			if (res.headers.get('content-type')?.startsWith('text/html')) seen.push(res.clone());
+			return res;
+		});
+		const { tokens } = await fullFlow(c, { browser });
+		expect(tokens.status).toBe(200);
+
+		expect(c.mail[0].subject).toBe('Your Acme tools link');
+		expect(c.mail[0].html).toMatch(/>go</);
+		expect(c.mail[0].link).toMatch(/^https:\/\/auth\.acme\.test\/sign-in\/verify\?token=/);
+
+		// A spent link: the custom message page, with the issuer's 410
+		const spent = await browser.get(c.mail[0].link);
+		expect(spent.status).toBe(410);
+		// An invalid address: the custom sign-in page, with the issuer's 400
+		const csrf = hidden(await (await browser.get('/sign-in')).text(), 'csrf');
+		const invalid = await browser.post('/sign-in', { csrf, email: 'nope' });
+		expect(invalid.status).toBe(400);
+		expect(await invalid.clone().text()).toMatch(/my sign-in.*Enter a valid email address/);
+
+		const titles = await Promise.all(seen.map(async (r) => /<title>([^<]*)/.exec(await r.text())?.[1]));
+		expect(new Set(titles)).toEqual(new Set(['my sign-in', 'my inbox', 'my consent', 'my message']));
+		for (const res of seen) {
+			expect(res.headers.get('cache-control')).toBe('no-store');
+			expect(res.headers.get('x-frame-options')).toBe('DENY');
+			expect(res.headers.get('content-security-policy')).toBe(DEFAULT_CSP);
+		}
+	});
+
+	it('still answers "check your inbox" when a custom mail template throws', async () => {
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const c = await testIssuer(db, {
+			pages: {
+				mail: () => {
+					throw new Error('template broke');
+				},
+			},
+		});
+		const browser = new Browser((r) => c.issuer.fetch(r));
+		const csrf = hidden(await (await browser.get('/sign-in')).text(), 'csrf');
+		const res = await browser.post('/sign-in', { csrf, email: 'ada@acme.test' });
+		expect(res.status).toBe(200);
+		expect(await res.text()).toMatch(/Check your inbox/);
+		expect(c.mail).toHaveLength(0);
+		quiet.mockRestore();
+	});
+
+	it("sends a custom csp, always with frame-ancestors 'none'", async () => {
+		const c = await testIssuer(db, { csp: "default-src 'none'; img-src https://cdn.acme.test; style-src 'unsafe-inline';" });
+		const res = await c.fetch(`${ISSUER_URL}/sign-in`);
+		expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; img-src https://cdn.acme.test; style-src 'unsafe-inline'; frame-ancestors 'none'");
+		expect(res.headers.get('x-frame-options')).toBe('DENY');
 	});
 });
 

@@ -11,12 +11,14 @@
  *   POST /oauth/token                       authorization_code, refresh_token (rotated)
  *   POST /oauth/revoke                      RFC 7009
  *   GET/POST /sign-in, GET /sign-in/verify  email link bound to the asking browser
+ *   POST /sign-in/google, GET /sign-in/google/callback   when a Google client is configured
  *   GET  /sign-out
  */
 import { clientStore, redirectMatches, RegistrationError, type Client } from './clients.js';
 import { BASE_SCOPES, optionsProblem, type IssuerOptions } from './config.js';
+import { googleAuthorizeUrl, googleIdentity } from './google.js';
 import { signingKeys, signJwt, type Jwks } from './keys.js';
-import { checkInboxPage, consentPage, mailFor, messagePage, signInPage } from './pages.js';
+import { cspHeader, defaultPages, respond } from './pages.js';
 import { newUserId, randomToken, safeEqual, sha256, b64url, trimSlash } from './util.js';
 
 export const ISSUER_PATHS = ['/.well-known/openid-configuration', '/.well-known/oauth-authorization-server', '/.well-known/jwks.json', '/oauth/*', '/sign-in', '/sign-in/*', '/sign-out'];
@@ -29,6 +31,7 @@ export function isIssuerPath(pathname: string): boolean {
 const AUTH_REQUEST_TTL_S = 30 * 60;
 const CODE_TTL_S = 60;
 const LINK_TTL_S = 15 * 60;
+const GOOGLE_TTL_S = 15 * 60;
 const SESSION_TTL_S = 30 * 24 * 3600;
 export const LIMIT_PER_EMAIL = 5;
 export const LIMIT_PER_IP = 20;
@@ -161,7 +164,13 @@ export function createIssuer(options: IssuerOptions) {
 		return redirectTo(url.toString());
 	}
 
-	const errorPage = (title: string, message: string, status = 400) => messagePage(appName, title, message, status);
+	const pages = { ...defaultPages, ...options.pages };
+	const csp = cspHeader(options.csp);
+	const googleRedirectUri = `${issuer}/sign-in/google/callback`;
+	const signInPage = (v: { requestId: string | null; csrf: string; email?: string; error?: string }) => pages.signIn({ appName, google: !!options.google, ...v });
+	const html = (body: string, status = 200, headers: HeadersInit = {}) => respond(body, status, headers, csp);
+	const messagePage = (title: string, message: string, status = 200, headers?: HeadersInit) => html(pages.message({ appName, title, message }), status, headers);
+	const errorPage = (title: string, message: string, status = 400) => messagePage(title, message, status);
 
 	// ── Discovery and keys ──────────────────────────────────────────
 
@@ -294,18 +303,20 @@ export function createIssuer(options: IssuerOptions) {
 		const consented = new Set((consent?.scope ?? '').split(' ').filter(Boolean));
 		if (consent && req.scope.split(' ').every((s) => consented.has(s))) return issueCode(req, session.userId);
 
-		return consentPage({
-			appName,
-			clientName: client.name,
-			clientKind: client.kind,
-			clientId: client.id,
-			redirectHost: new URL(req.redirect_uri).host || req.redirect_uri,
-			resource: req.resource,
-			scopes: req.scope.split(' '),
-			email: session.email,
-			requestId: req.id,
-			csrf: session.csrf,
-		});
+		return html(
+			pages.consent({
+				appName,
+				clientName: client.name,
+				clientKind: client.kind,
+				clientId: client.id,
+				redirectHost: new URL(req.redirect_uri).host || req.redirect_uri,
+				resource: req.resource,
+				scopes: req.scope.split(' '),
+				email: session.email,
+				requestId: req.id,
+				csrf: session.csrf,
+			}),
+		);
 	}
 
 	async function decide(request: Request) {
@@ -367,7 +378,7 @@ export function createIssuer(options: IssuerOptions) {
 
 	function signInForm(request: Request, url: URL) {
 		const browser = browserId(request);
-		return signInPage({ appName, requestId: url.searchParams.get('request'), csrf: browser.id }, browser.setCookie ? { 'Set-Cookie': browser.setCookie } : {});
+		return html(signInPage({ requestId: url.searchParams.get('request'), csrf: browser.id }), 200, browser.setCookie ? { 'Set-Cookie': browser.setCookie } : {});
 	}
 
 	async function sendLink(request: Request) {
@@ -381,7 +392,7 @@ export function createIssuer(options: IssuerOptions) {
 		const requestId = form.get('request') || null;
 		const email = (form.get('email') ?? '').trim().toLowerCase();
 		if (!EMAIL.test(email) || email.length > 254) {
-			return signInPage({ appName, requestId, csrf: browser, email, error: 'Enter a valid email address.' });
+			return html(signInPage({ requestId, csrf: browser, email, error: 'Enter a valid email address.' }), 400);
 		}
 		// Counted for every address, allowed or not, so the limits say nothing about who has access
 		const limited = (await overLimit(`ip:${clientIp(request)}`, LIMIT_PER_IP)) || (await overLimit(`email:${email}`, LIMIT_PER_EMAIL));
@@ -398,13 +409,13 @@ export function createIssuer(options: IssuerOptions) {
 			const link = `${issuer}/sign-in/verify?token=${token}`;
 			try {
 				if (options.devLogLinks) console.log(`[issuer] sign-in link for ${email}: ${link}`);
-				else await options.sendMail!({ to: email, from: options.mailFrom!, link, ...mailFor(appName, link) });
+				else await options.sendMail!({ to: email, from: options.mailFrom!, ...pages.mail({ appName, link }), link });
 			} catch (err) {
 				// Shown the same page either way: an error here would say the address has access
 				console.error(`[issuer] sending the sign-in link failed: ${(err as Error).message}`);
 			}
 		}
-		return checkInboxPage(appName, email);
+		return html(pages.checkInbox({ appName, email }));
 	}
 
 	async function verify(request: Request, url: URL) {
@@ -426,11 +437,17 @@ export function createIssuer(options: IssuerOptions) {
 		const consumed = await db.prepare('UPDATE login_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').bind(t, tokenHash).run();
 		if (consumed.meta.changes !== 1) return errorPage('This link has expired', 'Sign-in links work once, for 15 minutes. Request a new one.', 410);
 
-		// The allowlist may have changed since the link was sent
-		if (!emailAllowed(link.email)) return errorPage('No access', `${link.email} may not sign in to ${appName}.`, 403);
-		await db.prepare('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(newUserId(), link.email, t).run();
-		const user = await db.prepare('SELECT id, blocked_at FROM users WHERE email = ?').bind(link.email).first<{ id: string; blocked_at: number | null }>();
-		if (!user || user.blocked_at !== null) return errorPage('No access', `${link.email} may not sign in to ${appName}.`, 403);
+		return startSession(link.email, link.request_id);
+	}
+
+	/** Sign in whoever proved they control `email`, and carry on with the request that asked. */
+	async function startSession(email: string, requestId: string | null) {
+		const t = now();
+		// Checked last: the allowlist may have changed since a link was sent
+		if (!emailAllowed(email)) return errorPage('No access', `${email} may not sign in to ${appName}.`, 403);
+		await db.prepare('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING').bind(newUserId(), email, t).run();
+		const user = await db.prepare('SELECT id, blocked_at FROM users WHERE email = ?').bind(email).first<{ id: string; blocked_at: number | null }>();
+		if (!user || user.blocked_at !== null) return errorPage('No access', `${email} may not sign in to ${appName}.`, 403);
 
 		const sessionId = randomToken();
 		await db
@@ -438,14 +455,58 @@ export function createIssuer(options: IssuerOptions) {
 			.bind(await sha256(sessionId), user.id, randomToken(), t, t + SESSION_TTL_S)
 			.run();
 		const setCookie = cookie(SESSION_COOKIE, sessionId, SESSION_TTL_S);
-		if (link.request_id) return redirectTo(`/oauth/authorize?request=${encodeURIComponent(link.request_id)}`, { 'Set-Cookie': setCookie });
-		return messagePage(appName, "You're signed in", 'You can close this tab and go back to your application.', 200, { 'Set-Cookie': setCookie });
+		if (requestId) return redirectTo(`/oauth/authorize?request=${encodeURIComponent(requestId)}`, { 'Set-Cookie': setCookie });
+		return messagePage("You're signed in", 'You can close this tab and go back to your application.', 200, { 'Set-Cookie': setCookie });
+	}
+
+	async function startGoogle(request: Request) {
+		const form = await readForm(request);
+		const browser = cookies(request).get(BROWSER_COOKIE);
+		if (!form) return errorPage('Invalid request', 'The form was too large.');
+		if (!browser || !safeEqual(form.get('csrf') ?? '', browser)) {
+			return errorPage('Cookies needed', 'Your browser didn\'t keep the sign-in cookie. Allow cookies for this site, then start again.', 403);
+		}
+		if (await overLimit(`google:${clientIp(request)}`, LIMIT_PER_IP)) return errorPage('Please wait', 'Too many sign-ins were started. Wait a while, then try again.', 429);
+		const [state, nonce, verifier] = [randomToken(), randomToken(), randomToken()];
+		const t = now();
+		await db.batch([
+			db.prepare('DELETE FROM google_sign_ins WHERE expires_at <= ?').bind(t),
+			db
+				.prepare('INSERT INTO google_sign_ins (state_hash, browser_hash, request_id, code_verifier, nonce, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+				.bind(await sha256(state), await sha256(browser), form.get('request') || null, verifier, nonce, t + GOOGLE_TTL_S),
+		]);
+		return redirectTo(await googleAuthorizeUrl(options.google!, { redirectUri: googleRedirectUri, state, nonce, verifier }));
+	}
+
+	async function finishGoogle(request: Request, url: URL) {
+		const browser = cookies(request).get(BROWSER_COOKIE);
+		// Taken out as it is read, so an answer works once; and only in the browser that asked,
+		// or someone could sign another person in to an account of their own
+		const pending = await db
+			.prepare('DELETE FROM google_sign_ins WHERE state_hash = ? AND browser_hash = ? AND expires_at > ? RETURNING request_id, code_verifier, nonce')
+			.bind(await sha256(url.searchParams.get('state') ?? ''), await sha256(browser ?? ''), now())
+			.first<{ request_id: string | null; code_verifier: string; nonce: string }>();
+		if (!pending) return errorPage('This sign-in has expired', 'Start again from the application you were connecting.');
+		const code = url.searchParams.get('code');
+		// Cancelled at Google: back to the form, where the email link still works
+		if (!code) return redirectTo(`/sign-in${pending.request_id ? `?request=${encodeURIComponent(pending.request_id)}` : ''}`);
+		const identity = await googleIdentity(
+			options.google!,
+			{ code, redirectUri: googleRedirectUri, verifier: pending.code_verifier, nonce: pending.nonce, now: now() },
+			options.googleFetch,
+		);
+		if ('email' in identity) return startSession(identity.email, pending.request_id);
+		if (identity.problem === 'unverified') {
+			return errorPage('Use an email link instead', "Google can't confirm that this address is still yours, because Google doesn't host it. Go back and sign in with an email link.", 403);
+		}
+		console.error(`[issuer] Google sign-in failed: ${identity.detail}`);
+		return errorPage("Google sign-in didn't work", 'Go back and try again, or sign in with an email link.', 502);
 	}
 
 	async function signOut(request: Request) {
 		const session = await currentSession(request);
 		if (session) await db.prepare('DELETE FROM sessions WHERE id_hash = ?').bind(session.idHash).run();
-		return messagePage(appName, 'Signed out', `You're signed out of ${appName} in this browser.`, 200, { 'Set-Cookie': cookie(SESSION_COOKIE, '', 0) });
+		return messagePage('Signed out', `You're signed out of ${appName} in this browser.`, 200, { 'Set-Cookie': cookie(SESSION_COOKIE, '', 0) });
 	}
 
 	// ── Tokens ──────────────────────────────────────────────────────
@@ -620,6 +681,8 @@ export function createIssuer(options: IssuerOptions) {
 		if (method === 'GET' && path === '/sign-in') return signInForm(request, url);
 		if (method === 'POST' && path === '/sign-in') return sendLink(request);
 		if (method === 'GET' && path === '/sign-in/verify') return verify(request, url);
+		if (options.google && method === 'POST' && path === '/sign-in/google') return startGoogle(request);
+		if (options.google && method === 'GET' && path === '/sign-in/google/callback') return finishGoogle(request, url);
 		if (method === 'GET' && path === '/sign-out') return signOut(request);
 		if (isIssuerPath(path)) return json(405, { error: 'method_not_allowed' });
 		return json(404, { error: 'not_found' });

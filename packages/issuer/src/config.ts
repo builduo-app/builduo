@@ -3,6 +3,8 @@
  * reads them from env vars. A setting that would make the issuer unsafe stops it from starting.
  */
 import type { MetadataFetch } from './clients.js';
+import type { GoogleFetch, GoogleOptions } from './google.js';
+import type { IssuerPages } from './pages.js';
 import { isLoopbackHost, list, trimSlash } from './util.js';
 
 export interface SignInMail {
@@ -43,8 +45,22 @@ export interface IssuerOptions {
 	sendMail?(mail: SignInMail): Promise<void>;
 	/** Write links to the log instead of sending them (loopback issuer URLs only). */
 	devLogLinks?: boolean;
+	/** Also offer "Sign in with Google", beside the email link. The allowlist applies to both. */
+	google?: GoogleOptions;
+	/**
+	 * Replace any page or the sign-in email with your own full HTML document. Escape every view
+	 * value with `esc`, and keep each form's action and field names (see the view types).
+	 */
+	pages?: Partial<IssuerPages>;
+	/**
+	 * Content-Security-Policy for the pages, replacing the default (`default-src 'none';
+	 * style-src 'unsafe-inline'; base-uri 'none'`). `frame-ancestors 'none'` is always added.
+	 */
+	csp?: string;
 	/** Fetch Client ID Metadata Documents (tests replace it). */
 	fetchClientMetadata?: MetadataFetch;
+	/** Reach Google's token endpoint (tests replace it). */
+	googleFetch?: GoogleFetch;
 	/** The clock, in milliseconds (tests move it). */
 	now?: () => number;
 }
@@ -69,6 +85,8 @@ export interface IssuerEnv {
 	ACCESS_TOKEN_TTL?: string;
 	REFRESH_TOKEN_TTL?: string;
 	DEV_LOG_LINKS?: string;
+	GOOGLE_CLIENT_ID?: string;
+	GOOGLE_CLIENT_SECRET?: string;
 	ISSUER_DB?: D1Database;
 	MAIL?: MailBinding;
 }
@@ -112,6 +130,9 @@ export function optionsProblem(o: IssuerOptions): string | null {
 	}
 	if (!o.sendMail && !o.devLogLinks) return 'No way to send sign-in links: add a MAIL (send_email) binding, or use the sendMail hook';
 	if (o.sendMail && !o.devLogLinks && !o.mailFrom) return 'MAIL_FROM is not set: the sender address for sign-in links';
+	if (o.google && !(o.google.clientId && o.google.clientSecret)) return 'Google sign-in needs both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET';
+	// Browsers keep the first of a repeated directive, so one in `csp` would beat the forced 'none'
+	if (o.csp !== undefined && /frame-ancestors/i.test(o.csp)) return "csp must not set frame-ancestors: the issuer always sends frame-ancestors 'none'";
 	for (const [name, ttl] of [['ACCESS_TOKEN_TTL', o.accessTokenTtl], ['REFRESH_TOKEN_TTL', o.refreshTokenTtl]] as const) {
 		if (ttl !== undefined && (!Number.isInteger(ttl) || ttl <= 0)) return `${name} must be a positive number of seconds`;
 	}
@@ -120,6 +141,7 @@ export function optionsProblem(o: IssuerOptions): string | null {
 
 export function optionsFromEnv(env: IssuerEnv, hooks: Partial<IssuerOptions> = {}): IssuerOptions {
 	const mail = env.MAIL;
+	const google = { clientId: env.GOOGLE_CLIENT_ID?.trim() ?? '', clientSecret: env.GOOGLE_CLIENT_SECRET?.trim() ?? '' };
 	const ttl = (v: string | undefined) => (v?.trim() ? Number(v) : undefined);
 	return {
 		issuerUrl: env.ISSUER_URL?.trim() ?? '',
@@ -137,6 +159,7 @@ export function optionsFromEnv(env: IssuerEnv, hooks: Partial<IssuerOptions> = {
 		accessTokenTtl: ttl(env.ACCESS_TOKEN_TTL),
 		refreshTokenTtl: ttl(env.REFRESH_TOKEN_TTL),
 		devLogLinks: flag(env.DEV_LOG_LINKS),
+		google: google.clientId || google.clientSecret ? google : undefined,
 		sendMail: mail ? async (m) => void (await mail.send({ to: m.to, from: m.from, subject: m.subject, text: m.text, html: m.html })) : undefined,
 		...hooks,
 	};

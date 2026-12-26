@@ -2,7 +2,7 @@
 
 Sign-in for a self-hosted Builduo app, with no identity-provider account: a small OAuth 2.1
 authorization server and OpenID provider on Cloudflare Workers and D1. People sign in with a
-single-use email link. It issues ES256 JWT access tokens that
+single-use email link, or with Google if you add a client. It issues ES256 JWT access tokens that
 [`@builduo/gateway`](../gateway) verifies like any other provider's: point the gateway's
 `OIDC_ISSUER` at it and nothing else changes.
 
@@ -14,7 +14,7 @@ MCP client ──OAuth──▶ @builduo/issuer ──email link──▶ the pe
      └──Bearer JWT──▶ @builduo/gateway ──signed X-Builduo-User-* headers──▶ Builduo app
 ```
 
-It is deliberately narrow: one sign-in method, an allowlist, and the endpoints MCP clients and
+It is deliberately narrow: two sign-in methods, an allowlist, and the endpoints MCP clients and
 Builduo frontends need. Teams that need SSO, passwords, MFA policies or user-management screens
 should use a full identity server (Keycloak, Zitadel, Okta, …) with the gateway instead.
 
@@ -40,6 +40,7 @@ copy `wrangler.example.jsonc`, create the database (`wrangler d1 create`), apply
 | `POST /oauth/token` | `authorization_code` and `refresh_token` |
 | `POST /oauth/revoke` | revokes a refresh token and its grant |
 | `GET`/`POST /sign-in`, `GET /sign-in/verify`, `GET /sign-out` | the email link and the browser session |
+| `POST /sign-in/google`, `GET /sign-in/google/callback` | Google sign-in, when it is set up |
 
 No implicit or password grant, client credentials, device flow, introspection or `userinfo`.
 
@@ -59,14 +60,65 @@ No implicit or password grant, client credentials, device flow, introspection or
 | `MAIL_FROM` | the sender of sign-in links |
 | `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL` | seconds; defaults 3600 and 2592000 |
 | `DEV_LOG_LINKS` | `true` logs links instead of sending them; only with a localhost `ISSUER_URL` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional: also offer "Sign in with Google". Set the second as a secret |
 | `ISSUER_DB` | D1 binding: the issuer's own database |
 | `MAIL` | Cloudflare Email Sending binding (`send_email`) |
 
 The issuer refuses to start (500 with the reason) without a key, resources or an allowlist, with
-`DEV_LOG_LINKS` on a public URL, or with no way to send mail.
+`DEV_LOG_LINKS` on a public URL, with no way to send mail, or with a `csp` that sets `frame-ancestors`.
+
+**Google sign-in:** in the Google Cloud console, create an OAuth client of type *Web application* with
+`<ISSUER_URL>/sign-in/google/callback` as its redirect URI, and set `GOOGLE_CLIENT_ID` and the
+`GOOGLE_CLIENT_SECRET` secret. The same allowlist applies, and one address is one person whichever way
+they sign in. So only addresses Google hosts are accepted (Gmail and Google Workspace); anyone else is
+asked to use an email link. Upgrading from 0.1? Apply the new migration first.
 
 **Another mail provider:** build the worker with `createIssuerWorker({ sendMail })` from
 `@builduo/issuer/worker`; `sendMail` receives the recipient, subject, text, HTML and the link.
+
+## Custom pages
+
+Replace any page, or the sign-in email, with the `pages` option of `createIssuerWorker` (or
+`createIssuer`). Each page gets a view object and returns a full HTML document:
+
+```ts
+import { createIssuerWorker } from '@builduo/issuer/worker';
+import { defaultPages, esc, layout, STYLE, type SignInView } from '@builduo/issuer';
+
+export default createIssuerWorker({
+	pages: {
+		signIn: (v: SignInView) => `<!doctype html><html><head><title>Sign in</title>
+<style>${STYLE} .logo{height:32px}</style></head><body>
+<img class="logo" src="https://cdn.acme.example/logo.svg" alt="${esc(v.appName)}">
+<form method="post" action="/sign-in">
+<input type="hidden" name="csrf" value="${esc(v.csrf)}">
+${v.requestId ? `<input type="hidden" name="request" value="${esc(v.requestId)}">` : ''}
+<input name="email" type="email" required value="${esc(v.email ?? '')}">
+${v.error ? `<p>${esc(v.error)}</p>` : ''}
+<button>Email me a link</button></form></body></html>`,
+		// Reuse the default look, change the words
+		checkInbox: (v) => layout(`Check your inbox · ${v.appName}`, `<h1>Link sent to ${esc(v.email)}</h1>`),
+		mail: (v) => ({ ...defaultPages.mail(v), subject: `Your ${v.appName} sign-in link` }),
+	},
+	csp: "default-src 'none'; style-src 'unsafe-inline'; img-src https://cdn.acme.example; base-uri 'none'",
+});
+```
+
+| Page | View | Must post |
+|---|---|---|
+| `signIn` | `SignInView` | `/sign-in`: `csrf`, `request` (only when `requestId` is set), `email`. When `google` is set, also a form to `/sign-in/google`: `csrf`, `request` |
+| `checkInbox` | `CheckInboxView` | (nothing; shown whether or not the address has access, so say nothing either way) |
+| `consent` | `ConsentView` | `/oauth/authorize`: `csrf`, `request` (= `requestId`), `decision` = `allow` or `deny` |
+| `message` | `MessageView` | (nothing; every error and "signed in / out" page) |
+| `mail` | `MailView` | returns `{ subject, text, html }`; the link handed to `sendMail` is always the real one |
+
+- **Escape every view value with `esc`.** They come from requests and from client registrations
+  (a self-registered client picks its own name); an unescaped value is an XSS hole.
+- On the consent page, say a `clientKind: 'dcr'` client is unverified: it named itself.
+- The issuer keeps the status codes and the security headers: `Cache-Control: no-store`,
+  `X-Frame-Options: DENY`, and the Content-Security-Policy. `csp` replaces the default policy
+  (`default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'`) and the issuer always adds
+  `frame-ancestors 'none'`; a `csp` that sets `frame-ancestors` stops the issuer from starting.
 
 **Key rotation:** set the current key as `ISSUER_SIGNING_KEY_PREVIOUS`, a new one as
 `ISSUER_SIGNING_KEY`, and remove the previous one after an hour (the longest access-token life).
@@ -111,5 +163,6 @@ issuer depends on, with the test that covers it (`test/issuer.test.ts` unless no
 | Consent shows the client and isn't forgeable cross-site | OAuth 2.1 §7.4 (CSRF) | authorization code flow › marks a self-registered client as unverified; refuses a consent post without the session CSRF value |
 | A sign-in link works once, for 15 minutes, in the browser that asked | this package | sign-in abuse cases › uses a link once …; doesn't sign in another browser … |
 | Disallowed addresses get the same answer and no mail; rate limits | this package | sign-in abuse cases › gives a disallowed address the same answer …; allows 5 links per address … |
+| Custom pages can't be framed or cached, and keep their status codes | this package | custom pages › runs the whole flow on custom pages …; sends a custom csp …; refusing to start › with a csp that sets frame-ancestors |
 
 License: Apache-2.0
