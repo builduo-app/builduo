@@ -18,6 +18,21 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 /** Content type for API request bodies */
 export type ApiContentType = "json" | "multipart";
 
+/**
+ * Hints that tell a client how careful to be with a tool, as in the MCP specification. Claude's
+ * directory needs a title and the hint that applies; ChatGPT's needs the first three spelled out.
+ */
+export interface ToolAnnotations {
+  /** It changes nothing. */
+  readOnlyHint?: boolean;
+  /** It may overwrite or delete something, rather than only add. */
+  destructiveHint?: boolean;
+  /** It reaches beyond the app's own data, such as the public internet. */
+  openWorldHint?: boolean;
+  /** Calling it again with the same input changes nothing more. */
+  idempotentHint?: boolean;
+}
+
 // ── Service Exposure (the "decorator") ──────────────────────────────
 
 /** Service exposure configuration */
@@ -43,6 +58,10 @@ export interface ServiceExposure {
   mcp?: {
     name: string;
     description: string;
+    /** Name people see in clients and directories, e.g. "Add invoice" */
+    title?: string;
+    /** What the tool does to its surroundings (MCP tool annotations) */
+    annotations?: ToolAnnotations;
     /** The service's outputSchema is advertised to clients and the result sent as structured content. */
     structuredOutput?: boolean;
     /** Scopes a caller needs (stored now; the gateway enforces them in a later phase). */

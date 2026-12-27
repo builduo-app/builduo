@@ -40,6 +40,7 @@ copy `wrangler.example.jsonc`, create the database (`wrangler d1 create`), apply
 | `POST /oauth/token` | `authorization_code` and `refresh_token` |
 | `POST /oauth/revoke` | revokes a refresh token and its grant |
 | `GET`/`POST /sign-in`, `GET /sign-in/verify`, `GET /sign-out` | the email link and the browser session |
+| `POST /sign-in/password` | the demo account's password, when one is set up |
 | `POST /sign-in/google`, `GET /sign-in/google/callback` | Google sign-in, when it is set up |
 
 No implicit or password grant, client credentials, device flow, introspection or `userinfo`.
@@ -61,6 +62,7 @@ No implicit or password grant, client credentials, device flow, introspection or
 | `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL` | seconds; defaults 3600 and 2592000 |
 | `DEV_LOG_LINKS` | `true` logs links instead of sending them; only with a localhost `ISSUER_URL` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional: also offer "Sign in with Google". Set the second as a secret |
+| `DEMO_EMAIL`, `DEMO_PASSWORD` | optional: one account that signs in with a password. Set the second as a secret |
 | `ISSUER_DB` | D1 binding: the issuer's own database |
 | `MAIL` | Cloudflare Email Sending binding (`send_email`) |
 
@@ -72,6 +74,12 @@ The issuer refuses to start (500 with the reason) without a key, resources or an
 `GOOGLE_CLIENT_SECRET` secret. The same allowlist applies, and one address is one person whichever way
 they sign in. So only addresses Google hosts are accepted (Gmail and Google Workspace); anyone else is
 asked to use an email link. Upgrading from 0.1? Apply the new migration first.
+
+**Demo account:** app directories such as ChatGPT's review an app with an account that needs no email. Set
+`DEMO_EMAIL` and a generated `DEMO_PASSWORD` of at least 20 characters. When someone types that address in
+the sign-in form, they are asked for the password instead of being sent a link; nobody else sees it. The
+account needs no place on the allowlist, and each address may try 10 passwords an hour. Give it sample data
+only, and remove both settings when no review needs it.
 
 **Another mail provider:** build the worker with `createIssuerWorker({ sendMail })` from
 `@builduo/issuer/worker`; `sendMail` receives the recipient, subject, text, HTML and the link.
@@ -107,6 +115,7 @@ ${v.error ? `<p>${esc(v.error)}</p>` : ''}
 | Page | View | Must post |
 |---|---|---|
 | `signIn` | `SignInView` | `/sign-in`: `csrf`, `request` (only when `requestId` is set), `email`. When `google` is set, also a form to `/sign-in/google`: `csrf`, `request` |
+| `password` | `PasswordView` | `/sign-in/password`: `csrf`, `request` (only when `requestId` is set), `password` |
 | `checkInbox` | `CheckInboxView` | (nothing; shown whether or not the address has access, so say nothing either way) |
 | `consent` | `ConsentView` | `/oauth/authorize`: `csrf`, `request` (= `requestId`), `decision` = `allow` or `deny` |
 | `message` | `MessageView` | (nothing; every error and "signed in / out" page) |
@@ -163,6 +172,7 @@ issuer depends on, with the test that covers it (`test/issuer.test.ts` unless no
 | Consent shows the client and isn't forgeable cross-site | OAuth 2.1 §7.4 (CSRF) | authorization code flow › marks a self-registered client as unverified; refuses a consent post without the session CSRF value |
 | A sign-in link works once, for 15 minutes, in the browser that asked | this package | sign-in abuse cases › uses a link once …; doesn't sign in another browser … |
 | Disallowed addresses get the same answer and no mail; rate limits | this package | sign-in abuse cases › gives a disallowed address the same answer …; allows 5 links per address … |
+| The demo password opens one account only, is rate limited and never sent by email | this package | `demo.test.ts` |
 | Custom pages can't be framed or cached, and keep their status codes | this package | custom pages › runs the whole flow on custom pages …; sends a custom csp …; refusing to start › with a csp that sets frame-ancestors |
 
 License: Apache-2.0

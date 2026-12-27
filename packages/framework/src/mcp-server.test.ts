@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Hono } from "hono";
 import { callableBy, McpServerAdapter } from "./mcp-server.js";
 import { ModuleRegistry } from "./registry.js";
+import { tool } from "./tool.js";
 import type { ModuleConfig, ServiceContext, ServiceDefinition } from "./types.js";
 
 /** Minimal stub ServiceContext for testing */
@@ -117,6 +118,32 @@ describe("McpServerAdapter", () => {
       expect(body.result).toHaveProperty("tools");
       expect(body.result.tools).toHaveLength(1);
       expect(body.result.tools[0].name).toBe("test_tool");
+    });
+
+    it("lists a tool's title and annotations, false ones too", async () => {
+      const annotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+      const input = z.object({ id: z.string() });
+      const services = [
+        tool({ name: "delete_note", title: "Delete note", description: "Delete a note", input, annotations, handler: async () => ({}) }),
+        tool({ name: "plain", description: "No hints", input, handler: async () => ({}) }),
+      ];
+      const registry = new ModuleRegistry();
+      registry.register(makeModule(services));
+      const adapter = new McpServerAdapter(registry, () => stubContext());
+      adapter.registerTools();
+      const app = new Hono();
+      app.all("/mcp", (c) => adapter.handleRequest(c));
+
+      const response = await app.request("/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      const text = await response.text();
+      const { tools } = JSON.parse(text.split("\n").find((line) => line.startsWith("data: "))!.slice(6)).result;
+      expect(tools[0]).toMatchObject({ title: "Delete note", annotations });
+      expect(tools[1]).not.toHaveProperty("annotations");
+      expect(() => tool({ name: "x", description: "x", input, annotations: { readOnlyHint: true, destructiveHint: true }, handler: async () => ({}) })).toThrow("read-only and destructive");
     });
 
     it("responds to legacy initialize request (2025-era backward compat)", async () => {

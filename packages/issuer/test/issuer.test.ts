@@ -501,6 +501,7 @@ describe('custom pages', () => {
 				'my sign-in',
 				`<form method="post" action="/sign-in"><input type="hidden" name="csrf" value="${esc(v.csrf)}">${v.requestId ? `<input type="hidden" name="request" value="${esc(v.requestId)}">` : ''}<input name="email">${v.error ? `<p>${esc(v.error)}</p>` : ''}</form>`,
 			),
+		password: (v) => doc('my password', esc(v.email)),
 		checkInbox: (v) => doc('my inbox', esc(v.email)),
 		consent: (v) => doc('my consent', `<input type="hidden" name="csrf" value="${esc(v.csrf)}"><input type="hidden" name="request" value="${esc(v.requestId)}">`),
 		message: (v) => doc('my message', esc(v.title)),

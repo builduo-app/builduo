@@ -48,6 +48,11 @@ export interface IssuerOptions {
 	/** Also offer "Sign in with Google", beside the email link. The allowlist applies to both. */
 	google?: GoogleOptions;
 	/**
+	 * One account that signs in with a password, for app directory reviewers who can't receive an
+	 * email. Typing its address in the sign-in form asks for the password instead of sending a link.
+	 */
+	demoAccount?: { email: string; password: string };
+	/**
 	 * Replace any page or the sign-in email with your own full HTML document. Escape every view
 	 * value with `esc`, and keep each form's action and field names (see the view types).
 	 */
@@ -87,6 +92,8 @@ export interface IssuerEnv {
 	DEV_LOG_LINKS?: string;
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
+	DEMO_EMAIL?: string;
+	DEMO_PASSWORD?: string;
 	ISSUER_DB?: D1Database;
 	MAIL?: MailBinding;
 }
@@ -108,6 +115,8 @@ function urlProblem(name: string, value: string): string | null {
 	if (value !== trimSlash(value)) return `${name} must not end with a slash`;
 	return null;
 }
+
+const MIN_DEMO_PASSWORD = 20;
 
 const KEYGEN_HINT = 'generate one with `npx builduo issuer keygen` and set it with `wrangler secret put ISSUER_SIGNING_KEY`';
 
@@ -131,6 +140,10 @@ export function optionsProblem(o: IssuerOptions): string | null {
 	if (!o.sendMail && !o.devLogLinks) return 'No way to send sign-in links: add a MAIL (send_email) binding, or use the sendMail hook';
 	if (o.sendMail && !o.devLogLinks && !o.mailFrom) return 'MAIL_FROM is not set: the sender address for sign-in links';
 	if (o.google && !(o.google.clientId && o.google.clientSecret)) return 'Google sign-in needs both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET';
+	if (o.demoAccount) {
+		if (!(o.demoAccount.email && o.demoAccount.password)) return 'The demo account needs both DEMO_EMAIL and DEMO_PASSWORD';
+		if (o.demoAccount.password.length < MIN_DEMO_PASSWORD) return `DEMO_PASSWORD must be at least ${MIN_DEMO_PASSWORD} characters: generate one, it is the account's only protection`;
+	}
 	// Browsers keep the first of a repeated directive, so one in `csp` would beat the forced 'none'
 	if (o.csp !== undefined && /frame-ancestors/i.test(o.csp)) return "csp must not set frame-ancestors: the issuer always sends frame-ancestors 'none'";
 	for (const [name, ttl] of [['ACCESS_TOKEN_TTL', o.accessTokenTtl], ['REFRESH_TOKEN_TTL', o.refreshTokenTtl]] as const) {
@@ -142,6 +155,7 @@ export function optionsProblem(o: IssuerOptions): string | null {
 export function optionsFromEnv(env: IssuerEnv, hooks: Partial<IssuerOptions> = {}): IssuerOptions {
 	const mail = env.MAIL;
 	const google = { clientId: env.GOOGLE_CLIENT_ID?.trim() ?? '', clientSecret: env.GOOGLE_CLIENT_SECRET?.trim() ?? '' };
+	const demo = { email: env.DEMO_EMAIL?.trim().toLowerCase() ?? '', password: env.DEMO_PASSWORD?.trim() ?? '' };
 	const ttl = (v: string | undefined) => (v?.trim() ? Number(v) : undefined);
 	return {
 		issuerUrl: env.ISSUER_URL?.trim() ?? '',
@@ -160,6 +174,7 @@ export function optionsFromEnv(env: IssuerEnv, hooks: Partial<IssuerOptions> = {
 		refreshTokenTtl: ttl(env.REFRESH_TOKEN_TTL),
 		devLogLinks: flag(env.DEV_LOG_LINKS),
 		google: google.clientId || google.clientSecret ? google : undefined,
+		demoAccount: demo.email || demo.password ? demo : undefined,
 		sendMail: mail ? async (m) => void (await mail.send({ to: m.to, from: m.from, subject: m.subject, text: m.text, html: m.html })) : undefined,
 		...hooks,
 	};

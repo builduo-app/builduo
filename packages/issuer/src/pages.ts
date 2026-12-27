@@ -23,7 +23,7 @@ main{max-width:28rem;margin:8vh auto;padding:0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px}
 h1{font-size:1.3rem;margin:0 0 .4rem}p{margin:.6rem 0}.muted{color:var(--muted);font-size:.92rem}
 label{display:block;font-weight:600;margin:1rem 0 .3rem}
-input[type=email]{width:100%;padding:.65rem .75rem;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--bg);color:var(--fg)}
+input[type=email],input[type=password]{width:100%;padding:.65rem .75rem;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--bg);color:var(--fg)}
 button{font:inherit;font-weight:600;padding:.65rem 1rem;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
 button.secondary{background:transparent;color:var(--fg);border-color:var(--line)}
 .row{display:flex;gap:.6rem;margin-top:1.2rem;flex-wrap:wrap}
@@ -79,6 +79,18 @@ export interface SignInView {
 	google?: boolean;
 }
 
+/**
+ * Shown when the demo account's address was typed. It must POST to `/sign-in/password` with fields
+ * `csrf`, `request` (= `requestId`, only when it is set) and `password`.
+ */
+export interface PasswordView {
+	appName: string;
+	email: string;
+	requestId: string | null;
+	csrf: string;
+	error?: string;
+}
+
 /** Shown after the sign-in form, whether or not the address may sign in: say nothing either way. */
 export interface CheckInboxView {
 	appName: string;
@@ -98,6 +110,7 @@ export interface MailView {
  */
 export interface IssuerPages {
 	signIn(v: SignInView): string;
+	password(v: PasswordView): string;
 	checkInbox(v: CheckInboxView): string;
 	consent(v: ConsentView): string;
 	message(v: MessageView): string;
@@ -133,6 +146,24 @@ ${fields}
 <input id="email" name="email" type="email" autocomplete="email" required value="${esc(o.email ?? '')}">
 ${o.error ? `<p class="error">${esc(o.error)}</p>` : ''}
 <div class="row"><button type="submit">Email me a link</button></div>
+</form>`,
+	);
+}
+
+function passwordPage(v: PasswordView) {
+	return layout(
+		`Sign in · ${v.appName}`,
+		`<h1>Sign in to ${esc(v.appName)}</h1>
+<p class="muted">This is the demo account. It signs in with a password.</p>
+<form method="post" action="/sign-in/password">
+<input type="hidden" name="csrf" value="${esc(v.csrf)}">
+${v.requestId ? `<input type="hidden" name="request" value="${esc(v.requestId)}">` : ''}
+<label for="email">Email address</label>
+<input id="email" type="email" autocomplete="username" readonly value="${esc(v.email)}">
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+${v.error ? `<p class="error">${esc(v.error)}</p>` : ''}
+<div class="row"><button type="submit">Sign in</button></div>
 </form>`,
 	);
 }
@@ -207,6 +238,7 @@ function mailFor({ appName, link }: MailView) {
 /** The built-in pages: replace any of them with the `pages` option, or wrap one. */
 export const defaultPages: IssuerPages = {
 	signIn: signInPage,
+	password: passwordPage,
 	checkInbox: checkInboxPage,
 	consent: consentPage,
 	message: messagePage,

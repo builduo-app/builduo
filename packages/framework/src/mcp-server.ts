@@ -81,7 +81,9 @@ export class McpServerAdapter {
         server.registerTool(
           mcp.name,
           {
+            ...(mcp.title ? { title: mcp.title } : {}),
             description: mcp.description,
+            ...(mcp.annotations ? { annotations: mcp.annotations } : {}),
             inputSchema: service.inputSchema,
             ...(structured ? { outputSchema: service.outputSchema } : {}),
             ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),

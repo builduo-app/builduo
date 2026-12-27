@@ -12,6 +12,7 @@
  *   POST /oauth/revoke                      RFC 7009
  *   GET/POST /sign-in, GET /sign-in/verify  email link bound to the asking browser
  *   POST /sign-in/google, GET /sign-in/google/callback   when a Google client is configured
+ *   POST /sign-in/password                  the demo account, when one is configured
  *   GET  /sign-out
  */
 import { clientStore, redirectMatches, RegistrationError, type Client } from './clients.js';
@@ -36,6 +37,7 @@ const SESSION_TTL_S = 30 * 24 * 3600;
 export const LIMIT_PER_EMAIL = 5;
 export const LIMIT_PER_IP = 20;
 const LIMIT_REGISTER_PER_IP = 20;
+export const LIMIT_PASSWORD_PER_IP = 10;
 const MAX_FORM_BYTES = 16 * 1024;
 
 const SESSION_COOKIE = 'issuer_session';
@@ -97,6 +99,7 @@ export function createIssuer(options: IssuerOptions) {
 	const accessTtl = options.accessTokenTtl ?? 3600;
 	const refreshTtl = options.refreshTokenTtl ?? 30 * 24 * 3600;
 	const db = options.db;
+	const demoEmail = options.demoAccount?.email.toLowerCase();
 	const clients = clientStore(db, now, options.fetchClientMetadata ?? ((url, init) => fetch(url, init)));
 	const keys = () => signingKeys(options.signingKey, options.previousSigningKey);
 
@@ -132,7 +135,7 @@ export function createIssuer(options: IssuerOptions) {
 	}
 
 	function emailAllowed(email: string): boolean {
-		if (options.openSignUp) return true;
+		if (options.openSignUp || email === demoEmail) return true;
 		const domain = email.slice(email.lastIndexOf('@') + 1);
 		return (options.allowedEmails ?? []).includes(email) || (options.allowedEmailDomains ?? []).includes(domain);
 	}
@@ -394,6 +397,7 @@ export function createIssuer(options: IssuerOptions) {
 		if (!EMAIL.test(email) || email.length > 254) {
 			return html(signInPage({ requestId, csrf: browser, email, error: 'Enter a valid email address.' }), 400);
 		}
+		if (email === demoEmail) return html(pages.password({ appName, email, requestId, csrf: browser }));
 		// Counted for every address, allowed or not, so the limits say nothing about who has access
 		const limited = (await overLimit(`ip:${clientIp(request)}`, LIMIT_PER_IP)) || (await overLimit(`email:${email}`, LIMIT_PER_EMAIL));
 		if (limited) return errorPage('Please wait', 'Too many sign-in links were requested. Wait a while, then try again.', 429);
@@ -416,6 +420,24 @@ export function createIssuer(options: IssuerOptions) {
 			}
 		}
 		return html(pages.checkInbox({ appName, email }));
+	}
+
+	/** The demo account's password, typed on the page that follows its address. */
+	async function checkPassword(request: Request) {
+		const form = await readForm(request);
+		const browser = cookies(request).get(BROWSER_COOKIE);
+		if (!form) return errorPage('Invalid request', 'The form was too large.');
+		if (!browser || !safeEqual(form.get('csrf') ?? '', browser)) {
+			return errorPage('Cookies needed', 'Your browser didn\'t keep the sign-in cookie. Allow cookies for this site, then start again.', 403);
+		}
+		if (await overLimit(`password:${clientIp(request)}`, LIMIT_PASSWORD_PER_IP)) return errorPage('Please wait', 'Too many passwords were tried. Wait an hour, then try again.', 429);
+		const requestId = form.get('request') || null;
+		const { email, password } = options.demoAccount!;
+		// Hashed first, so the comparison doesn't show the password's length
+		if (!safeEqual(await sha256((form.get('password') ?? '').trim()), await sha256(password))) {
+			return html(pages.password({ appName, email: email.toLowerCase(), requestId, csrf: browser, error: 'That password is not right.' }), 401);
+		}
+		return startSession(email.toLowerCase(), requestId);
 	}
 
 	async function verify(request: Request, url: URL) {
@@ -681,6 +703,7 @@ export function createIssuer(options: IssuerOptions) {
 		if (method === 'GET' && path === '/sign-in') return signInForm(request, url);
 		if (method === 'POST' && path === '/sign-in') return sendLink(request);
 		if (method === 'GET' && path === '/sign-in/verify') return verify(request, url);
+		if (options.demoAccount && method === 'POST' && path === '/sign-in/password') return checkPassword(request);
 		if (options.google && method === 'POST' && path === '/sign-in/google') return startGoogle(request);
 		if (options.google && method === 'GET' && path === '/sign-in/google/callback') return finishGoogle(request, url);
 		if (method === 'GET' && path === '/sign-out') return signOut(request);

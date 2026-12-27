@@ -21,6 +21,7 @@ import type {
   ModuleConfig,
   ServiceContext,
   ServiceDefinition,
+  ToolAnnotations,
 } from "./types.js";
 
 /** MCP Apps UI for a tool (rendered by clients that support it). */
@@ -37,6 +38,8 @@ export interface ToolOptions<
 > {
   /** snake_case verb the model calls: `add_invoice`, `list_overdue`. */
   name: string;
+  /** Name people see in clients and directories: `Add invoice`. */
+  title?: string;
   /** What the tool does and when to use it; the model reads this to decide. */
   description: string;
   /** The arguments, as a Zod object. Describe fields with `.describe()`. */
@@ -52,6 +55,11 @@ export interface ToolOptions<
    * owner grants scopes to people and roles in Builduo. Leave out for a tool everyone may use.
    */
   scopes?: string[];
+  /**
+   * How careful a client should be: `{ readOnlyHint: true }` for a lookup, `{ destructiveHint: true }`
+   * for one that may overwrite or delete. Directories ask for these and for `title`.
+   */
+  annotations?: ToolAnnotations;
   /** MCP Apps UI: `true` for the default result view, or options. */
   ui?: true | ToolUi;
   /**
@@ -162,6 +170,9 @@ export function tool<
 >(options: ToolOptions<TInput, TOutput>): ServiceDefinition {
   checkName("tool", options.name, options.description);
   checkScopes("tool", options.name, options.scopes);
+  if (options.annotations?.readOnlyHint && options.annotations.destructiveHint) {
+    throw new Error(`tool(): "${options.name}" can't be both read-only and destructive`);
+  }
   if ((options.route as { public?: unknown } | undefined)?.public) {
     throw new Error(`tool(): "${options.name}" can't have a public route — tools are always called signed in; use route({ public: true })`);
   }
@@ -175,6 +186,8 @@ export function tool<
       mcp: {
         name: options.name,
         description: options.description,
+        ...(options.title ? { title: options.title } : {}),
+        ...(options.annotations ? { annotations: options.annotations } : {}),
         ...(options.output ? { structuredOutput: true } : {}),
         ...(options.scopes?.length ? { scopes: [...new Set(options.scopes)] } : {}),
         ...(ui ? { ui: { enabled: true as const, ...ui } } : {}),

@@ -18,6 +18,8 @@
  *   DEV_LOG_LINKS                optional. `true` logs links instead of sending them; localhost ISSUER_URL only.
  *   GOOGLE_CLIENT_ID             optional, with GOOGLE_CLIENT_SECRET (a secret): also offer "Sign in with
  *   GOOGLE_CLIENT_SECRET         Google". Redirect URI: `<ISSUER_URL>/sign-in/google/callback`.
+ *   DEMO_EMAIL                   optional, with DEMO_PASSWORD (a secret, 20+ characters): one account that
+ *   DEMO_PASSWORD                signs in with a password, for app directory reviewers.
  *   ISSUER_DB                    D1 binding, the issuer's own database (migrations in this package).
  *   MAIL                         Cloudflare Email Sending binding (`send_email`).
  */

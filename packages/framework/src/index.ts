@@ -7,6 +7,7 @@ export type {
   HttpMethod,
   ApiContentType,
   ServiceExposure,
+  ToolAnnotations,
   ServiceContext,
   ServiceDefinition,
   Secrets,
