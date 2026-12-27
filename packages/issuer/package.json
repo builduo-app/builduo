@@ -1,6 +1,6 @@
 {
   "name": "@builduo/issuer",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A small OAuth 2.1 / OpenID provider for self-hosted Builduo apps: email-link sign-in on Cloudflare Workers and D1",
   "license": "Apache-2.0",
   "repository": {
