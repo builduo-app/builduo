@@ -1,5 +1,11 @@
 # @builduo/framework
 
+## 0.6.0
+
+### Minor Changes
+
+- a173505: Tools can have a `title` and `annotations` (`readOnlyHint`, `destructiveHint`, `openWorldHint`, `idempotentHint`), which the Claude and ChatGPT directories ask for.
+
 ## 0.4.0
 
 ### Minor Changes

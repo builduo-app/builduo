@@ -1,5 +1,11 @@
 # create-builduo-app
 
+## 0.3.2
+
+### Patch Changes
+
+- New projects use @builduo/framework ^0.6.0.
+
 ## 0.3.1
 
 ### Patch Changes

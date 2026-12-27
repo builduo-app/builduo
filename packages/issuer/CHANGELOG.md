@@ -1,5 +1,11 @@
 # @builduo/issuer
 
+## 0.6.0
+
+### Minor Changes
+
+- a173505: A demo account that signs in with a password (`DEMO_EMAIL`, `DEMO_PASSWORD`), for app directory reviewers who can't receive an email link. Custom pages can replace its page with `password`.
+
 ## 0.5.0
 
 ### Minor Changes
