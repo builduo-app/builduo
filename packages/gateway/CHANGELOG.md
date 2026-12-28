@@ -1,5 +1,11 @@
 # @builduo/gateway
 
+## 0.8.0
+
+### Patch Changes
+
+- c7358af: A gateway that has just started answers requests that arrive together. Before, all but the first could get a 503, "Cannot verify tokens right now", while the signing keys were being fetched.
+
 ## 0.2.0
 
 ### Minor Changes
