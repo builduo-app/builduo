@@ -202,6 +202,7 @@ describe('Client ID Metadata Documents', () => {
 	it.each([
 		['a client_id that differs from the URL', doc({ client_id: 'https://other.example/client.json' })],
 		['a non-public client', doc({ token_endpoint_auth_method: 'client_secret_post' })],
+		['a client that always needs a key', doc({ token_endpoint_auth_method: 'private_key_jwt', token_endpoint_auth_methods_supported: ['private_key_jwt'] })],
 		['a plain-http redirect', doc({ redirect_uris: ['http://evil.example/cb'] })],
 		['a document over 64 KB', JSON.stringify(doc({ client_name: 'x'.repeat(70_000) }))],
 	])('refuses %s', async (_label, body) => {
@@ -209,6 +210,29 @@ describe('Client ID Metadata Documents', () => {
 		const { challenge } = await pkce();
 		const res = await issuer.fetch(authorizeUrl({ client_id: CIMD, code_challenge: challenge }));
 		expect(res.status).toBe(400);
+	});
+
+	// What https://chatgpt.com/oauth/client.json says: it prefers a signed key but can do without.
+	it('connects ChatGPT, which can also be a public client', async () => {
+		const id = 'https://chatgpt.com/oauth/client.json';
+		const redirect_uri = 'https://chatgpt.com/connector_platform_oauth_redirect';
+		const { issuer } = await withDocument({
+			client_id: id,
+			client_name: 'ChatGPT',
+			redirect_uris: [redirect_uri],
+			token_endpoint_auth_method: 'private_key_jwt',
+			token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+			grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+			response_types: ['code'],
+			jwks_uri: 'https://chatgpt.com/oauth/jwks.json',
+		});
+		const { verifier, challenge } = await pkce();
+		const browser = new Browser((r) => issuer.issuer.fetch(r));
+		const consent = await signIn(issuer, browser, authorizeUrl({ client_id: id, code_challenge: challenge, redirect_uri }));
+		const { code } = codeFrom(await allow(browser, consent));
+		const tokens = await exchange(issuer, { grant_type: 'authorization_code', code, code_verifier: verifier, client_id: id, redirect_uri });
+		expect(tokens.status).toBe(200);
+		expect(claimsOf(tokens.body.access_token)).toMatchObject({ client_id: id, email: 'ada@acme.test' });
 	});
 
 	it("never fetches from loopback or IP-literal hosts", async () => {
@@ -490,6 +514,25 @@ describe('sign-in abuse cases', () => {
 		await browser.get('/sign-out');
 		const { challenge } = await pkce();
 		expect((await browser.get(authorizeUrl({ client_id: client.client_id, code_challenge: challenge }))).headers.get('location')).toMatch(/^\/sign-in/);
+	});
+
+	it('returns to the app after signing out, and to no other site', async () => {
+		const two = await testIssuer(db, { corsOrigins: ['https://www.acme.test'] });
+		const signOutTo = (browser: Browser, uri: string) => browser.get(`/sign-out?post_logout_redirect_uri=${encodeURIComponent(uri)}`);
+		for (const uri of [`${APP_URL}/welcome?from=app`, 'https://www.acme.test/']) {
+			const { browser, client } = await fullFlow(two);
+			const res = await signOutTo(browser, uri);
+			expect(res.status).toBe(302);
+			expect(res.headers.get('location')).toBe(uri);
+			const { challenge } = await pkce();
+			expect((await browser.get(authorizeUrl({ client_id: client.client_id, code_challenge: challenge }))).headers.get('location')).toMatch(/^\/sign-in/);
+		}
+		const { browser } = await fullFlow(two);
+		for (const uri of ['https://evil.example/', `${APP_URL}.evil.example/`, `${APP_URL}@evil.example/`, '//evil.example', 'javascript:alert(1)', '/welcome', '']) {
+			const res = await signOutTo(browser, uri);
+			expect(res.status, uri).toBe(200);
+			expect(res.headers.get('location'), uri).toBeNull();
+		}
 	});
 });
 

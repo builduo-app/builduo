@@ -525,9 +525,22 @@ export function createIssuer(options: IssuerOptions) {
 		return errorPage("Google sign-in didn't work", 'Go back and try again, or sign in with an email link.', 502);
 	}
 
+	/** Where to go after signing out: only pages of the apps this issuer signs people in to. */
+	function returnAddress(wanted: string | null): string | null {
+		let to: URL;
+		try {
+			to = new URL(wanted ?? '');
+		} catch {
+			return null;
+		}
+		return [...options.resources, ...(options.corsOrigins ?? [])].some((app) => new URL(app).origin === to.origin) ? to.href : null;
+	}
+
 	async function signOut(request: Request) {
 		const session = await currentSession(request);
 		if (session) await db.prepare('DELETE FROM sessions WHERE id_hash = ?').bind(session.idHash).run();
+		const back = returnAddress(new URL(request.url).searchParams.get('post_logout_redirect_uri'));
+		if (back) return redirectTo(back, { 'Set-Cookie': cookie(SESSION_COOKIE, '', 0) });
 		return messagePage('Signed out', `You're signed out of ${appName} in this browser.`, 200, { 'Set-Cookie': cookie(SESSION_COOKIE, '', 0) });
 	}
 

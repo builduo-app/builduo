@@ -40,6 +40,7 @@ copy `wrangler.example.jsonc`, create the database (`wrangler d1 create`), apply
 | `POST /oauth/token` | `authorization_code` and `refresh_token` |
 | `POST /oauth/revoke` | revokes a refresh token and its grant |
 | `GET`/`POST /sign-in`, `GET /sign-in/verify`, `GET /sign-out` | the email link and the browser session |
+| `GET /sign-out?post_logout_redirect_uri=<url>` | signs out, then returns to that page if its origin is in `RESOURCES` or `CORS_ORIGINS` |
 | `POST /sign-in/password` | the demo account's password, when one is set up |
 | `POST /sign-in/google`, `GET /sign-in/google/callback` | Google sign-in, when it is set up |
 

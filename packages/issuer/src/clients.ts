@@ -120,8 +120,12 @@ export function clientStore(db: D1Database, now: () => number, fetchMetadata: Me
 			const problem = redirectUriProblem(uri);
 			if (problem) throw new Error(problem);
 		}
-		const method = doc.token_endpoint_auth_method;
-		if (method !== undefined && method !== 'none') throw new Error('only public clients are supported');
+		// The list says what the client can do; the single method is only its preference (MCP SEP-3149).
+		// ChatGPT prefers private_key_jwt but takes "none", the one method this issuer advertises.
+		const methods = Array.isArray(doc.token_endpoint_auth_methods_supported)
+			? doc.token_endpoint_auth_methods_supported
+			: [doc.token_endpoint_auth_method ?? 'none'];
+		if (!methods.includes('none')) throw new Error('only public clients are supported');
 		return { name: typeof doc.client_name === 'string' ? doc.client_name.slice(0, 255) : null, redirectUris: uris as string[] };
 	}
 
