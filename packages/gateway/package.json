@@ -1,6 +1,6 @@
 {
   "name": "@builduo/gateway",
-  "version": "0.2.0",
+  "version": "0.8.0",
   "description": "OAuth gateway for MCP servers: verifies tokens from any OpenID Connect provider and signs who is calling for a Builduo app",
   "license": "Apache-2.0",
   "repository": {

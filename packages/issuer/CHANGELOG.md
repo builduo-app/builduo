@@ -1,5 +1,11 @@
 # @builduo/issuer
 
+## 0.8.0
+
+### Minor Changes
+
+- c7358af: The `accounts` entrypoint: when someone deletes their account in your app, `DELETE /users/<id>` through a service binding makes the issuer forget their address, sign-ins and connected applications. It can't be reached from the internet.
+
 ## 0.7.0
 
 ### Minor Changes
