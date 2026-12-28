@@ -1,5 +1,15 @@
 # @builduo/issuer
 
+## 0.7.0
+
+### Minor Changes
+
+- 90a17f6: `/sign-out?post_logout_redirect_uri=<url>` returns people to your app after signing out. Only origins in `RESOURCES` or `CORS_ORIGINS` are followed; any other address shows the signed-out page as before.
+
+### Patch Changes
+
+- 90a17f6: ChatGPT can connect: a client metadata document that lists `none` among `token_endpoint_auth_methods_supported` is accepted, whatever method it prefers.
+
 ## 0.6.0
 
 ### Minor Changes
