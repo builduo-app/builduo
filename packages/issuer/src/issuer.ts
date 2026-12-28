@@ -696,6 +696,26 @@ export function createIssuer(options: IssuerOptions) {
 		return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...cors } });
 	}
 
+	// ── Removing people ─────────────────────────────────────────────
+
+	/**
+	 * Forget someone who deletes their account: their address, sign-ins and connected applications.
+	 * Doing it twice is fine. If they sign in again they are a new person, with a new id. Someone
+	 * blocked stays listed as blocked, or this would let them back in.
+	 */
+	async function removeUser(userId: string): Promise<void> {
+		await db.batch([
+			db.prepare('DELETE FROM login_links WHERE email = (SELECT email FROM users WHERE id = ?)').bind(userId),
+			db.prepare("DELETE FROM rate_limits WHERE key = 'email:' || (SELECT email FROM users WHERE id = ?)").bind(userId),
+			db.prepare('DELETE FROM refresh_tokens WHERE grant_id IN (SELECT id FROM grants WHERE user_id = ?)').bind(userId),
+			db.prepare('DELETE FROM grants WHERE user_id = ?').bind(userId),
+			db.prepare('DELETE FROM authorization_codes WHERE user_id = ?').bind(userId),
+			db.prepare('DELETE FROM consents WHERE user_id = ?').bind(userId),
+			db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+			db.prepare('DELETE FROM users WHERE id = ? AND blocked_at IS NULL').bind(userId),
+		]);
+	}
+
 	// ── Routing ─────────────────────────────────────────────────────
 
 	async function route(request: Request): Promise<Response> {
@@ -730,6 +750,7 @@ export function createIssuer(options: IssuerOptions) {
 		async publicJwks(): Promise<Jwks> {
 			return (await keys()).jwks;
 		},
+		removeUser,
 		async fetch(request: Request): Promise<Response> {
 			if (problem) {
 				console.error(`[issuer] not configured: ${problem}`);

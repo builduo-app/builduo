@@ -18,4 +18,4 @@ export type { Client, MetadataFetch } from './clients.js';
 export { USER_ID_PATTERN } from './util.js';
 export { defaultPages, layout, STYLE, esc, describeScope } from './pages.js';
 export type { IssuerPages, SignInView, PasswordView, CheckInboxView, ConsentView, MessageView, MailView } from './pages.js';
-export { default as issuerWorker, issuerFor, publicJwks, createIssuerWorker } from './worker.js';
+export { default as issuerWorker, issuerFor, publicJwks, createIssuerWorker, accounts } from './worker.js';

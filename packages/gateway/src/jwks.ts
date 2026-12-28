@@ -44,7 +44,7 @@ interface KeySet {
 }
 
 const keySets = new Map<string, KeySet>();
-/** When the last fetch per URL was attempted, successful or not. */
+/** When the last fetch per URL was attempted, successful or not: see fetchKeys. */
 const lastAttemptAt = new Map<string, number>();
 
 export function clearJwksCache() {
@@ -65,8 +65,23 @@ async function importKey(jwk: Jwk): Promise<{ key: CryptoKey; alg: string } | nu
 	return null;
 }
 
+/**
+ * Holds back the next attempt from the start when there are keys the others can use meanwhile.
+ * With none, as in a worker that just started, only a finished fetch holds it back: requests that
+ * arrive during the first one fetch for themselves instead of failing. They don't share its
+ * promise, because Workers can end the request that is waiting for it.
+ */
 async function fetchKeys(url: string, now: number) {
-	lastAttemptAt.set(url, now);
+	const cached = keySets.get(url);
+	if (cached && now - cached.at <= KEYS_STALE_GRACE_MS) lastAttemptAt.set(url, now);
+	try {
+		await loadKeys(url, now);
+	} finally {
+		lastAttemptAt.set(url, now);
+	}
+}
+
+async function loadKeys(url: string, now: number) {
 	let body: { keys?: Jwk[] };
 	try {
 		const res = await fetch(url, { headers: { Accept: 'application/json' } });

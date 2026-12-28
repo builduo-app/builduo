@@ -147,6 +147,20 @@ ${v.error ? `<p>${esc(v.error)}</p>` : ''}
 - `npx builduo issuer revoke <email>` blocks someone and deletes their sessions and refresh
   tokens. Access tokens already issued keep working until they expire; the gateway's
   `ALLOWED_EMAILS` is the instant cut-off.
+- **When someone deletes their account**, your app can have the issuer forget them: their address,
+  sign-ins and connected applications. Bind the issuer's `accounts` entrypoint, which only a service
+  binding can reach, and call it from your server:
+
+  ```jsonc
+  "services": [{ "binding": "ACCOUNTS", "service": "my-issuer", "entrypoint": "accounts" }]
+  ```
+  ```ts
+  await env.ACCOUNTS.fetch(`https://issuer/users/${userId}`, { method: 'DELETE' }); // 204
+  ```
+
+  Access tokens already issued work until they expire, so your app should refuse that id for an hour.
+  Signing in again makes a new person with a new id. Someone blocked stays blocked. A worker of your
+  own also needs `export { accounts } from '@builduo/issuer/worker'`.
 
 ## The rules it relies on, and their tests
 

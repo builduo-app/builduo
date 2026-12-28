@@ -26,6 +26,7 @@
 import { configProblem, optionsFromEnv, type IssuerEnv, type IssuerOptions } from './config.js';
 import { createIssuer, isIssuerPath, type Issuer } from './issuer.js';
 import { signingKeys, type Jwks } from './keys.js';
+import { USER_ID_PATTERN } from './util.js';
 
 export { isIssuerPath, ISSUER_PATHS } from './issuer.js';
 export type { IssuerEnv } from './config.js';
@@ -65,6 +66,21 @@ export function createIssuerWorker(hooks: Partial<IssuerOptions> = {}) {
 		},
 	};
 }
+
+/**
+ * For your own app, when someone deletes their account. A named entrypoint: only a service binding
+ * with `"entrypoint": "accounts"` reaches it, never the internet.
+ *
+ *   DELETE /users/<id>   removes the person (see `removeUser`), 204
+ */
+export const accounts = {
+	async fetch(request: Request, env: IssuerEnv): Promise<Response> {
+		const id = /^\/users\/([^/]+)$/.exec(new URL(request.url).pathname)?.[1];
+		if (request.method !== 'DELETE' || !id || !USER_ID_PATTERN.test(id)) return new Response(null, { status: 404 });
+		await issuerFor(env).removeUser(id);
+		return new Response(null, { status: 204 });
+	},
+};
 
 const worker = createIssuerWorker();
 export default worker;

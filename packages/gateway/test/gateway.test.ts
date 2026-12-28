@@ -63,6 +63,43 @@ function reset() {
 	appResponse = () => Response.json({ jsonrpc: '2.0', id: 1, result: { tools: [] } });
 }
 
+describe('several first requests at once', () => {
+	let token: string;
+	let answer: MockProvider['handle'];
+	beforeEach(async () => {
+		reset();
+		token = await idp.token({ aud: APP_URL });
+		// As slow as a real provider, so the requests overlap
+		answer = idp.handle;
+		idp.handle = async (request) => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return answer(request);
+		};
+	});
+	afterEach(() => {
+		idp.handle = answer;
+	});
+	const list = async () => {
+		const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+		return (await call('/mcp', { method: 'POST', headers, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }, env({ OIDC_JWKS_URL: idp.jwksUrl }))).status;
+	};
+
+	it('answers them all while the signing keys are still being fetched', async () => {
+		expect(await Promise.all([list(), list(), list()])).toEqual([200, 200, 200]);
+		const fetches = idp.jwksFetches;
+		expect(await Promise.all([list(), list()])).toEqual([200, 200]);
+		expect(idp.jwksFetches).toBe(fetches);
+	});
+
+	it('still backs off once a fetch has failed', async () => {
+		idp.down = true;
+		expect(await Promise.all([list(), list()])).toEqual([503, 503]);
+		const fetches = idp.jwksFetches;
+		expect(await list()).toBe(503);
+		expect(idp.jwksFetches).toBe(fetches);
+	});
+});
+
 describe('the standalone gateway', () => {
 	gatewayConformance(
 		{
